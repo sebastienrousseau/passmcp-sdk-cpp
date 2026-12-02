@@ -201,6 +201,19 @@ void test_http_processor_wire_and_sessions() {
           "HTTP/1.1 wire client <-> server round-trip");
 }
 
+void test_http_request_meta_required() {
+    auto srv = make_demo_server();
+    passmcp::HttpServerProcessor proc(srv);
+    passmcp::HttpRequest no_caps{"POST", "/mcp", {},
+        R"({"jsonrpc":"2.0","id":3,"method":"tools/list",)"
+        R"("params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}})"};
+    no_caps.set_header("MCP-Protocol-Version", "2026-07-28");
+    no_caps.set_header("MCP-Method", "tools/list");
+    auto no_caps_resp = proc.handle(no_caps);
+    check(no_caps_resp.status == 400 && no_caps_resp.body.find("-32602") != std::string::npos,
+          "HTTP request missing _meta clientCapabilities -> 400 -32602");
+}
+
 void test_http_sessions() {
     passmcp::McpServer sess_srv{"sess", "0.0.10", std::string(passmcp::McpServer::kRev20251125)};
     sess_srv.register_read_only_tool("ping_tool", "Read-only session tool", [](const std::string&) {
@@ -284,8 +297,9 @@ void test_oauth_and_schema_validation() {
 int main() {
     test_stdio_framing_and_child_process();
     test_http_processor_wire_and_sessions();
+    test_http_request_meta_required();
     test_http_sessions();
     test_oauth_and_schema_validation();
-    std::cout << "passmcp-sdk-cpp: all 4 Phase 2 suites passed\n";
+    std::cout << "passmcp-sdk-cpp: all 5 Phase 2 suites passed\n";
     return 0;
 }

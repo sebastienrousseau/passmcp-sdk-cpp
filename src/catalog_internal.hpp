@@ -18,6 +18,15 @@ namespace passmcp::detail {
 [[nodiscard]] std::optional<std::string> validate_prompt_args(
     const std::vector<PromptArgument>& declared, const JsonValue& args);
 
+/**
+ * 2026-07-28 request metadata check: returns the reason a request whose
+ * params._meta lacks io.modelcontextprotocol/protocolVersion or
+ * io.modelcontextprotocol/clientCapabilities must be refused with -32602.
+ * A request carrying neither key is an older-revision request, which the
+ * server still serves, except server/discover, which only 2026-07-28 has.
+ */
+[[nodiscard]] std::optional<std::string> request_meta_error(std::string_view method, const JsonValue& params);
+
 } // namespace passmcp::detail
 
 #endif // PASSMCP_CATALOG_INTERNAL_HPP

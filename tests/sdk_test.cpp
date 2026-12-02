@@ -267,6 +267,27 @@ void test_client_sends_request_meta() {
     }
 }
 
+passmcp::JsonValue raw_reply(const passmcp::McpServer& srv, const std::string& method, const std::string& meta) {
+    std::string params = meta.empty() ? "{}" : R"({"_meta":)" + meta + "}";
+    return passmcp::JsonValue::parse(
+        srv.handle_json(R"({"jsonrpc":"2.0","id":7,"method":")" + method + R"(","params":)" + params + "}"));
+}
+
+void test_server_requires_request_meta() {
+    passmcp::McpServer srv{"meta", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    const std::string ver_only = R"({"io.modelcontextprotocol/protocolVersion":"2026-07-28"})";
+    const std::string caps_only = R"({"io.modelcontextprotocol/clientCapabilities":{}})";
+    const std::string both =
+        R"({"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}})";
+    auto code_of = [](const passmcp::JsonValue& r) { return r.at("error").opt_int("code", 0); };
+    check(code_of(raw_reply(srv, "tools/list", ver_only)) == -32602, "missing clientCapabilities -> -32602");
+    check(code_of(raw_reply(srv, "tools/list", caps_only)) == -32602, "missing protocolVersion -> -32602");
+    check(code_of(raw_reply(srv, "server/discover", "")) == -32602, "server/discover without _meta -> -32602");
+    check(raw_reply(srv, "tools/list", both).contains("result"), "complete _meta accepted");
+    check(raw_reply(srv, "tools/list", "").contains("result"), "legacy request without _meta still served");
+}
+
 } // namespace
 
 int main() {
@@ -278,6 +299,7 @@ int main() {
     test_capabilities_and_sep2164();
     test_sep2549_origin_and_policy();
     test_client_sends_request_meta();
-    std::cout << "passmcp-sdk-cpp: all 7 test suites passed\n";
+    test_server_requires_request_meta();
+    std::cout << "passmcp-sdk-cpp: all 8 test suites passed\n";
     return 0;
 }

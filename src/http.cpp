@@ -140,6 +140,15 @@ JsonValue extract_rpc_id(const JsonValue* raw_id) {
     return JsonValue(nullptr);
 }
 
+// A 2026-07-28 request missing its required _meta is refused with -32602
+// and, on the Streamable HTTP binding, status 400.
+bool lacks_request_meta(const JsonValue& env, std::string_view method, std::string_view revision) {
+    if (revision != McpServer::kRev20260728 || env.find("id") == nullptr) return false;
+    const JsonValue* params = env.find("params");
+    const JsonValue empty = JsonValue::object();
+    return detail::request_meta_error(method, params != nullptr ? *params : empty).has_value();
+}
+
 std::string decode_client_http_response(const HttpResponse& resp) {
     if (resp.status == 202) return "";
     if (resp.status == 401) {
@@ -274,6 +283,9 @@ HttpResponse HttpServerProcessor::handle_post(const HttpRequest& request) {
     std::string method = env.opt_string("method").value_or("");
     if (auto mismatch = check_mirrored_headers(request, env, id, method); mismatch.has_value()) {
         return *mismatch;
+    }
+    if (lacks_request_meta(env, method, server_->revision())) {
+        return json_http_reply(400, server_->handle_json(request.body));
     }
     if (requires_existing_session(method)) {
         auto sid = request.header("Mcp-Session-Id");

@@ -104,6 +104,13 @@ JsonValue extract_rpc_params(const JsonValue& req) {
     return *raw_params;
 }
 
+void require_request_meta(std::string_view revision, std::string_view method, const JsonValue& params) {
+    if (revision != McpServer::kRev20260728) return;
+    if (auto reason = detail::request_meta_error(method, params); reason.has_value()) {
+        throw RpcFault{-32602, *reason, std::nullopt};
+    }
+}
+
 } // namespace
 
 McpServer::McpServer(std::string name, std::string version, std::string revision)
@@ -221,7 +228,9 @@ std::string McpServer::handle_json(std::string_view raw) const {
     }
     if (id_ptr == nullptr) return "";
     try {
-        return make_result_response(id, dispatch_method(*method, extract_rpc_params(req)));
+        JsonValue params = extract_rpc_params(req);
+        require_request_meta(revision_, *method, params);
+        return make_result_response(id, dispatch_method(*method, params));
     } catch (const RpcFault& fault) {
         return make_error_response(id, fault.code, fault.message, fault.data);
     }
