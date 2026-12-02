@@ -312,6 +312,19 @@ void test_results_carry_result_type() {
     }
 }
 
+void test_resource_read_cache_hints() {
+    passmcp::McpServer srv{"cached", "0.0.11"};
+    srv.set_cache_hints(passmcp::CacheHints::private_scope(4500));
+    srv.register_resource("mcp://cfg/a", "a", "text/plain", [](const std::string&) { return std::string{"val"}; });
+    auto client = passmcp::McpClient::for_server(srv);
+    passmcp::JsonValue read = passmcp::JsonValue::object();
+    read.set("uri", "mcp://cfg/a");
+    auto res = client.rpc("resources/read", read);
+    check(res.contains("ttlMs") && res.contains("cacheScope"), "resources/read carries ttlMs and cacheScope");
+    auto hints = passmcp::CacheHints::from_result(res);
+    check(hints.ttl_ms() == 4500 && hints.cache_scope() == "private", "resources/read SEP-2549 values");
+}
+
 } // namespace
 
 int main() {
@@ -325,6 +338,7 @@ int main() {
     test_client_sends_request_meta();
     test_server_requires_request_meta();
     test_results_carry_result_type();
-    std::cout << "passmcp-sdk-cpp: all 9 test suites passed\n";
+    test_resource_read_cache_hints();
+    std::cout << "passmcp-sdk-cpp: all 10 test suites passed\n";
     return 0;
 }

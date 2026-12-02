@@ -349,6 +349,7 @@ JsonValue McpServer::handle_resources_read(const JsonValue& params) const {
             contents.push_back(std::move(item));
             JsonValue out = JsonValue::object();
             out.set("contents", std::move(contents));
+            if (revision_ == kRev20260728) cache_hints_.apply_to_list_result(out);
             return out;
         }
     }
