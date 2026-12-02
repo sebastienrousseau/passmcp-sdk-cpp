@@ -6,6 +6,24 @@
 #include <utility>
 
 namespace passmcp {
+namespace {
+
+// Attaches the per-request metadata the 2026-07-28 revision requires: the
+// protocol version and the client's capabilities travel in params._meta of
+// every request, replacing the state initialize used to negotiate.
+JsonValue with_request_meta(const JsonValue& params) {
+    JsonValue out = params.is_object() ? params : JsonValue::object();
+    const JsonValue* existing = out.find("_meta");
+    JsonValue meta = (existing != nullptr && existing->is_object()) ? *existing : JsonValue::object();
+    meta.set("io.modelcontextprotocol/protocolVersion", std::string(McpServer::kRev20260728));
+    if (!meta.contains("io.modelcontextprotocol/clientCapabilities")) {
+        meta.set("io.modelcontextprotocol/clientCapabilities", JsonValue::object());
+    }
+    out.set("_meta", std::move(meta));
+    return out;
+}
+
+} // namespace
 
 bool Policy::allows(const ToolDescriptor& tool) const noexcept {
     return tool.read_only_hint || allow_mutations_;
@@ -117,7 +135,8 @@ JsonValue McpClient::rpc(std::string_view method, const JsonValue& params) {
     req.set("jsonrpc", "2.0");
     req.set("id", next_id_++);
     req.set("method", std::string(method));
-    req.set("params", params);
+    bool stateless = negotiated_revision_ == McpServer::kRev20260728 && method != "initialize";
+    req.set("params", stateless ? with_request_meta(params) : params);
 
     JsonValue resp = JsonValue::parse(transport_(req.dump()));
     if (const JsonValue* err = resp.find("error"); err != nullptr && !err->is_null()) {

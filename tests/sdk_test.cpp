@@ -13,6 +13,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -244,6 +245,28 @@ void test_sep2549_origin_and_policy() {
     check(permissive.call_tool("wipe") == "wiped" && mutations == 1, "allowing_mutations permits wipe");
 }
 
+void test_client_sends_request_meta() {
+    passmcp::McpServer srv{"meta", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    std::vector<passmcp::JsonValue> sent;
+    passmcp::McpClient client([&](const std::string& raw) {
+        sent.push_back(passmcp::JsonValue::parse(raw));
+        return srv.handle_json(raw);
+    });
+    (void)client.discover();
+    (void)client.list_tools();
+    check(client.call_tool("health") == "ok", "health over metadata-carrying client");
+    check(sent.size() == 3, "three requests sent");
+    for (const auto& req : sent) {
+        const passmcp::JsonValue* meta = req.at("params").find("_meta");
+        check(meta != nullptr && meta->is_object(), "request carries params._meta");
+        check(meta->opt_string("io.modelcontextprotocol/protocolVersion") == "2026-07-28",
+              "_meta protocolVersion is 2026-07-28");
+        const passmcp::JsonValue* caps = meta->find("io.modelcontextprotocol/clientCapabilities");
+        check(caps != nullptr && caps->is_object(), "_meta clientCapabilities is an object");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -254,6 +277,7 @@ int main() {
     test_attestation_tampering(fixture);
     test_capabilities_and_sep2164();
     test_sep2549_origin_and_policy();
-    std::cout << "passmcp-sdk-cpp: all 6 test suites passed\n";
+    test_client_sends_request_meta();
+    std::cout << "passmcp-sdk-cpp: all 7 test suites passed\n";
     return 0;
 }
