@@ -80,7 +80,6 @@ private:
     BearerValidator bearer_validator_;
     std::string resource_metadata_url_;
     bool sessions_enabled_ = false;
-    std::uint64_t next_session_seq_ = 1;
     std::set<std::string> active_sessions_;
 };
 

@@ -25,8 +25,13 @@ add_library(passmcp_sdk STATIC
   src/stdio.cpp
   src/oauth.cpp
   src/http.cpp
+  src/osrand.cpp
 )
 add_library(passmcp::sdk ALIAS passmcp_sdk)
+if(WIN32)
+  # BCryptGenRandom: the operating system's random source (src/osrand.cpp).
+  target_link_libraries(passmcp_sdk PRIVATE bcrypt)
+endif()
 
 target_include_directories(passmcp_sdk
   PUBLIC

@@ -4,8 +4,8 @@
 #include <passmcp/http.hpp>
 
 #include "catalog_internal.hpp"
+#include "osrand.hpp"
 #include <passmcp/oauth.hpp>
-#include <passmcp/sha2.hpp>
 
 #include <cctype>
 #include <stdexcept>
@@ -293,7 +293,11 @@ HttpResponse HttpServerProcessor::dispatch_post_body(const HttpRequest& request,
     HttpResponse ok = json_http_reply(200, std::move(reply));
     bool issue_session = sessions_enabled_ && server_->revision() != McpServer::kRev20260728 && method == "initialize";
     if (issue_session && !reply_has_any_error(ok.body)) {
-        ok.set_header("Mcp-Session-Id", mint_session_id());
+        try {
+            ok.set_header("Mcp-Session-Id", mint_session_id());
+        } catch (const std::runtime_error&) {
+            return HttpResponse{500, {}, ""}; // no OS random source: fail closed
+        }
     }
     return ok;
 }
@@ -325,8 +329,8 @@ bool HttpServerProcessor::requires_existing_session(std::string_view method) con
 }
 
 std::string HttpServerProcessor::mint_session_id() {
-    std::string seed = server_->name() + ":" + std::to_string(next_session_seq_++);
-    std::string sid = "mcp-sess-" + sha256_hex(seed).substr(0, 32);
+    // 128 bits from the OS: a session ID must not be guessable.
+    std::string sid = "mcp-sess-" + detail::os_random_hex(16);
     active_sessions_.insert(sid);
     return sid;
 }

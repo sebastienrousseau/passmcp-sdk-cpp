@@ -6,6 +6,7 @@
 #include <passmcp/json.hpp>
 #include <passmcp/oauth.hpp>
 #include <passmcp/server.hpp>
+#include <passmcp/sha2.hpp>
 #include <passmcp/stdio.hpp>
 
 #include <cstdlib>
@@ -220,6 +221,25 @@ void test_http_sessions() {
     expect_throws<std::runtime_error>([&] { sess_client.ping(); }, "unknown Mcp-Session-Id -> 404");
 }
 
+std::string issue_session_id(const passmcp::McpServer& srv) {
+    passmcp::HttpServerProcessor proc(srv);
+    proc.enable_sessions(true);
+    auto tx = passmcp::HttpTransport::in_memory(proc).set_stateless_headers(false);
+    passmcp::McpClient client(tx);
+    (void)client.initialize();
+    return tx.session_id();
+}
+
+void test_session_ids_unpredictable() {
+    passmcp::McpServer srv{"sess", "0.0.10", std::string(passmcp::McpServer::kRev20251125)};
+    const std::string a = issue_session_id(srv);
+    const std::string b = issue_session_id(srv);
+    check(a.rfind("mcp-sess-", 0) == 0 && a.size() == 9 + 32, "session id carries 128 bits as 32 hex digits");
+    check(a != b, "two processors never issue the same session id");
+    check(a != "mcp-sess-" + passmcp::sha256_hex("sess:1").substr(0, 32),
+          "session id is not derivable from the server name");
+}
+
 void test_oauth_and_schema_validation() {
     constexpr std::string_view kVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     constexpr std::string_view kChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
@@ -285,7 +305,8 @@ int main() {
     test_stdio_framing_and_child_process();
     test_http_processor_wire_and_sessions();
     test_http_sessions();
+    test_session_ids_unpredictable();
     test_oauth_and_schema_validation();
-    std::cout << "passmcp-sdk-cpp: all 4 Phase 2 suites passed\n";
+    std::cout << "passmcp-sdk-cpp: all 5 Phase 2 suites passed\n";
     return 0;
 }

@@ -14,6 +14,17 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Security
+
+- **Session IDs and PKCE verifiers come only from the OS random source**
+  ([GHSA-rmqf-2j8p-8rrr](https://github.com/sebastienrousseau/passmcp-sdk-cpp/security/advisories/GHSA-rmqf-2j8p-8rrr)).
+  With sessions on, `Mcp-Session-Id` values were SHA-256 of the server
+  name and a counter, so anyone knowing the name could compute them; they
+  now carry 128 bits from `/dev/urandom` (`BCryptGenRandom` on Windows).
+  `generate_pkce_verifier` no longer falls back to `std::random_device`.
+  Where no OS source is reachable, `initialize` with sessions on answers
+  `500` and `generate_pkce_verifier` throws. Affects 0.0.10.
+
 ## [0.0.10] - 2026-11-13
 
 ### Added
