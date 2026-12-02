@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+# The REUSE tool `make check` runs. ci/requirements.txt is its hash-locked
+# closure; regenerate it with the command at the top of that file.
+reuse
