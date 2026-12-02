@@ -10,6 +10,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -292,6 +293,32 @@ void test_oauth_and_schema_validation() {
     (void)expect_rpc_code([&] { (void)client.rpc("prompts/get", bad_prompt); }, -32602, "missing prompt arg");
 }
 
+void test_rfc9207_issuer_identification() {
+    const std::string base =
+        R"({"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/authorize",)"
+        R"("token_endpoint":"https://auth.example.com/token","code_challenge_methods_supported":["S256"])";
+    auto strict = passmcp::validate_authorization_server_metadata(
+        base + R"(,"authorization_response_iss_parameter_supported":true})");
+    check(strict.authorization_response_iss_parameter_supported, "RFC 9207 support flag parsed");
+    passmcp::verify_authorization_response_issuer(strict, std::string{"https://auth.example.com"});
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(strict, std::nullopt);
+    }, "RFC 9207 missing iss rejected when advertised");
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(strict, std::string{"https://auth.example.com/"});
+    }, "RFC 9207 trailing slash is not the issuer");
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(strict, std::string{"https://AUTH.example.com"});
+    }, "RFC 9207 case-folded host is not the issuer");
+
+    auto lax = passmcp::validate_authorization_server_metadata(base + "}");
+    check(!lax.authorization_response_iss_parameter_supported, "RFC 9207 flag defaults to false");
+    passmcp::verify_authorization_response_issuer(lax, std::nullopt);
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(lax, std::string{"https://evil.example.com"});
+    }, "RFC 9207 a present iss must still match");
+}
+
 } // namespace
 
 int main() {
@@ -300,6 +327,7 @@ int main() {
     test_http_request_meta_required();
     test_http_sessions();
     test_oauth_and_schema_validation();
-    std::cout << "passmcp-sdk-cpp: all 5 Phase 2 suites passed\n";
+    test_rfc9207_issuer_identification();
+    std::cout << "passmcp-sdk-cpp: all 6 Phase 2 suites passed\n";
     return 0;
 }
