@@ -9,12 +9,7 @@ name: ClusterFuzzLite
 
 on:
   pull_request:
-    paths:
-      - "src/**"
-      - "include/**"
-      - "fuzz/**"
-      - ".clusterfuzzlite/**"
-      - ".github/workflows/cflite_pr.yml"
+    branches: [main]
 
 permissions: {}
 

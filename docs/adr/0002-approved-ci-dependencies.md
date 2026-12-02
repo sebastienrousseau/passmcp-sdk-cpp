@@ -31,9 +31,8 @@ The maintainer approved these dependencies by name on 2026-12-02:
 
 `.clusterfuzzlite/build.sh` compiles the SDK and the existing fuzz targets
 with the image's clang directly, so the image installs nothing further.
-ClusterFuzzLite fuzzes each pull request that touches `src/`, `include/`
-or `fuzz/` for 300 seconds under AddressSanitizer and
-UndefinedBehaviorSanitizer.
+ClusterFuzzLite fuzzes each pull request into `main` for 300 seconds
+under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ## Consequences
 

@@ -24,7 +24,6 @@ them.
 
 In CI, ClusterFuzzLite (`.clusterfuzzlite/`, `.github/workflows/cflite_pr.yml`)
 builds the same targets in OSS-Fuzz's base image and fuzzes each pull request
-that touches `src/`, `include/` or `fuzz/` for 300 seconds under ASan and
-UBSan. To reproduce its build locally (Docker, `linux/amd64`):
+into `main` for 300 seconds under ASan and UBSan. To reproduce its build locally (Docker, `linux/amd64`):
 `docker build --platform linux/amd64 -t passmcp-cpp-cfl -f .clusterfuzzlite/Dockerfile .`
 then `docker run --rm --platform linux/amd64 -e SANITIZER=address -e FUZZING_ENGINE=libfuzzer -e ARCHITECTURE=x86_64 passmcp-cpp-cfl compile`.
