@@ -61,7 +61,7 @@ cmake -B build && cmake --build build && cmake --install build
 #include <passmcp/server.hpp>
 
 int main() {
-    passmcp::McpServer srv{"billing", "0.0.10"};
+    passmcp::McpServer srv{"billing", "0.0.11"};
     srv.register_read_only_tool("health", "Read-only health probe",
         [](const std::string&) { return std::string{"ok"}; });
 
@@ -74,7 +74,7 @@ int main() {
 
 ## The passmcp-sdk-cpp ecosystem
 
-Every component is released at **0.0.10** and moves in lockstep: one version across the family, released together ([docs/ecosystem.md](https://github.com/sebastienrousseau/passmcp/blob/main/docs/ecosystem.md)).
+Every component is released at **0.0.11** and moves in lockstep: one version across the family, released together ([docs/ecosystem.md](https://github.com/sebastienrousseau/passmcp/blob/main/docs/ecosystem.md)).
 
 | Component | Purpose | Use case |
 | :--- | :--- | :--- |

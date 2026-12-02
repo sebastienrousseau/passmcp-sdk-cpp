@@ -73,7 +73,7 @@ JsonValue McpClient::discover() {
 JsonValue McpClient::initialize() {
     JsonValue client_info = JsonValue::object();
     client_info.set("name", "passmcp-sdk-cpp");
-    client_info.set("version", "0.0.10");
+    client_info.set("version", "0.0.11");
 
     JsonValue params = JsonValue::object();
     params.set("protocolVersion", std::string(McpServer::kRev20260728));
