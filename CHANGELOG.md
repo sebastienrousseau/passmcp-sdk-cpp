@@ -53,6 +53,12 @@ release stream with its first signed tag.
   `McpServer::handle_json` (the stdio path) and
   `HttpServerProcessor::handle_wire` (the HTTP path); `make fuzz` runs them
   under ASan and UBSan, and `make check` replays their seed corpus.
+- **ClusterFuzzLite**: CI builds the libFuzzer targets in OSS-Fuzz's
+  base image (`.clusterfuzzlite/`) and fuzzes the code each pull request
+  changes for 300 seconds under AddressSanitizer and
+  UndefinedBehaviorSanitizer (`.github/workflows/cflite_pr.yml`). The
+  actions and the image digest are pinned and tracked by Dependabot;
+  ADR 0002 records their approval.
 - **Release provenance**: each GitHub release attaches the source archive and
   its SLSA build provenance (`passmcp-sdk-cpp-<version>.tar.gz.intoto.jsonl`);
   verify with `gh attestation verify <archive> --owner sebastienrousseau`.

@@ -26,3 +26,9 @@ updates:
       ci-tools:
         patterns:
           - "*"
+  - package-ecosystem: "docker"
+    directory: "/.clusterfuzzlite"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps)"
