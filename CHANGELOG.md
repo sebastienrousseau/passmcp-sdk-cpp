@@ -14,6 +14,28 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- **MCP `2026-07-28` request metadata**: `McpServer` rejects a request whose
+  `params._meta` lacks `io.modelcontextprotocol/protocolVersion` or
+  `io.modelcontextprotocol/clientCapabilities` with `-32602` (HTTP `400` from
+  `HttpServerProcessor`); `server/discover` requires both. A request carrying
+  neither is served as an older-revision request. `McpClient` now sends both
+  keys on every `2026-07-28` request.
+- **`resultType` on every result**: `2026-07-28` results carry
+  `resultType: "complete"` (`server/discover` previously answered the undefined
+  value `"discover"`) and `_meta["io.modelcontextprotocol/serverInfo"]`.
+- **SEP-2549 on `resources/read`**: `ttlMs` and `cacheScope` are emitted on
+  `resources/read` results, as they already were on list results.
+
+### Added
+
+- **RFC 9207 issuer identification**: `AuthorizationServerMetadata` records
+  `authorization_response_iss_parameter_supported`, and
+  `verify_authorization_response_issuer` compares a redirect's `iss` with the
+  issuer by exact string comparison, rejecting a missing `iss` when the server
+  advertised support.
+
 ## [0.0.10] - 2026-11-13
 
 ### Added
