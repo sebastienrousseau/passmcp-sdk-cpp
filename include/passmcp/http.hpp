@@ -67,6 +67,7 @@ public:
     [[nodiscard]] std::string handle_wire(std::string_view raw_http);
 
 private:
+    [[nodiscard]] HttpResponse handle_unguarded(const HttpRequest& request);
     [[nodiscard]] std::optional<HttpResponse> check_bearer(const HttpRequest& request) const;
     [[nodiscard]] HttpResponse handle_post(const HttpRequest& request);
     [[nodiscard]] HttpResponse dispatch_post_body(const HttpRequest& request, std::string_view method);
@@ -80,7 +81,6 @@ private:
     BearerValidator bearer_validator_;
     std::string resource_metadata_url_;
     bool sessions_enabled_ = false;
-    std::uint64_t next_session_seq_ = 1;
     std::set<std::string> active_sessions_;
 };
 

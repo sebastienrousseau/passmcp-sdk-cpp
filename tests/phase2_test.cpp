@@ -6,6 +6,7 @@
 #include <passmcp/json.hpp>
 #include <passmcp/oauth.hpp>
 #include <passmcp/server.hpp>
+#include <passmcp/sha2.hpp>
 #include <passmcp/stdio.hpp>
 
 #include <cstdlib>
@@ -220,6 +221,85 @@ void test_http_sessions() {
     expect_throws<std::runtime_error>([&] { sess_client.ping(); }, "unknown Mcp-Session-Id -> 404");
 }
 
+std::string issue_session_id(const passmcp::McpServer& srv) {
+    passmcp::HttpServerProcessor proc(srv);
+    proc.enable_sessions(true);
+    auto tx = passmcp::HttpTransport::in_memory(proc).set_stateless_headers(false);
+    passmcp::McpClient client(tx);
+    (void)client.initialize();
+    return tx.session_id();
+}
+
+void test_session_ids_unpredictable() {
+    passmcp::McpServer srv{"sess", "0.0.10", std::string(passmcp::McpServer::kRev20251125)};
+    const std::string a = issue_session_id(srv);
+    const std::string b = issue_session_id(srv);
+    check(a.rfind("mcp-sess-", 0) == 0 && a.size() == 9 + 32, "session id carries 128 bits as 32 hex digits");
+    check(a != b, "two processors never issue the same session id");
+    check(a != "mcp-sess-" + passmcp::sha256_hex("sess:1").substr(0, 32),
+          "session id is not derivable from the server name");
+}
+
+passmcp::HttpRequest stateless_post(std::string body) {
+    return passmcp::HttpRequest{
+        "POST", "/mcp", {{"MCP-Protocol-Version", std::string(passmcp::McpServer::kRev20260728)}}, std::move(body)};
+}
+
+void test_untrusted_input_never_escapes() {
+    passmcp::McpServer srv{"esc", "0.0.10"};
+    srv.register_read_only_tool("health", "h", [](const std::string&) { return std::string{"ok"}; });
+    passmcp::HttpServerProcessor proc(srv);
+
+    passmcp::HttpResponse r{};
+    try {
+        r = proc.handle(stateless_post(R"({"jsonrpc":"2.0","id":1,"method":5})"));
+    } catch (const std::exception&) {
+        check(false, "a non-string method must not escape handle()");
+    }
+    check(r.body.find("-32600") != std::string::npos, "a non-string method is an Invalid Request");
+
+    auto named = stateless_post(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":5}})");
+    named.set_header("MCP-Method", "tools/call");
+    named.set_header("MCP-Name", "x");
+    try {
+        r = proc.handle(named);
+    } catch (const std::exception&) {
+        check(false, "a non-string params.name must not escape handle()");
+    }
+    check(r.body.find("-32602") != std::string::npos, "a non-string params.name is Invalid params");
+
+    passmcp::HttpServerProcessor guarded(srv);
+    guarded.require_bearer_auth([](std::string_view) -> bool { throw std::runtime_error("validator down"); },
+                                "https://rs.example/.well-known/oauth-protected-resource");
+    auto authed = stateless_post(R"({"jsonrpc":"2.0","id":1,"method":"ping"})");
+    authed.set_header("Authorization", "Bearer t");
+    try {
+        r = guarded.handle(authed);
+    } catch (...) {
+        check(false, "an exception from application code must not escape handle()");
+    }
+    check(r.status == 500 && r.body.find("-32603") != std::string::npos, "an escaped exception answers 500/-32603");
+    check(r.body.find("validator down") == std::string::npos, "the exception text is not echoed");
+}
+
+void test_handle_json_contains_reader_exceptions() {
+    passmcp::McpServer srv{"esc", "0.0.10", std::string(passmcp::McpServer::kRev20251125)};
+    srv.register_resource("mem://a", "a", "text/plain",
+                          [](const std::string&) -> std::string { throw std::runtime_error("secret-detail"); });
+    srv.register_resource("mem://b", "b", "text/plain", [](const std::string&) -> std::string { throw 42; });
+    for (const char* uri : {"mem://a", "mem://b"}) {
+        std::string reply;
+        try {
+            reply = srv.handle_json(std::string(R"({"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":")") +
+                                    uri + "\"}}");
+        } catch (...) {
+            check(false, "a reader exception must not escape handle_json");
+        }
+        check(reply.find("-32603") != std::string::npos, "a reader exception is an Internal error");
+        check(reply.find("secret-detail") == std::string::npos, "the exception text is not echoed");
+    }
+}
+
 void test_oauth_and_schema_validation() {
     constexpr std::string_view kVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     constexpr std::string_view kChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
@@ -285,7 +365,10 @@ int main() {
     test_stdio_framing_and_child_process();
     test_http_processor_wire_and_sessions();
     test_http_sessions();
+    test_session_ids_unpredictable();
+    test_untrusted_input_never_escapes();
+    test_handle_json_contains_reader_exceptions();
     test_oauth_and_schema_validation();
-    std::cout << "passmcp-sdk-cpp: all 4 Phase 2 suites passed\n";
+    std::cout << "passmcp-sdk-cpp: all 7 Phase 2 suites passed\n";
     return 0;
 }

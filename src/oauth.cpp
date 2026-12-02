@@ -4,6 +4,7 @@
 #include <passmcp/oauth.hpp>
 
 #include "catalog_internal.hpp"
+#include "osrand.hpp"
 #include <passmcp/json.hpp>
 #include <passmcp/sha2.hpp>
 
@@ -11,9 +12,7 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
-#include <fstream>
 #include <map>
-#include <random>
 #include <stdexcept>
 
 namespace passmcp {
@@ -47,16 +46,6 @@ std::string base64url_nopad(const std::uint8_t* data, std::size_t len) {
         out.push_back(kB64Url[(v >> 6U) & 0x3fU]);
     }
     return out;
-}
-
-void fill_random_bytes(std::vector<std::uint8_t>& buf) {
-    std::ifstream urandom("/dev/urandom", std::ios::in | std::ios::binary);
-    if (urandom.good()) {
-        urandom.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
-        if (static_cast<std::size_t>(urandom.gcount()) == buf.size()) return;
-    }
-    std::random_device rd;
-    for (auto& b : buf) b = static_cast<std::uint8_t>(rd() & 0xffU);
 }
 
 constexpr std::string_view kPkceUnreserved =
@@ -178,7 +167,7 @@ std::string generate_pkce_verifier(std::size_t length) {
         throw std::invalid_argument("PKCE verifier length must be in [43, 128]");
     }
     std::vector<std::uint8_t> rnd(length);
-    fill_random_bytes(rnd);
+    detail::fill_os_random(rnd.data(), rnd.size());
     std::string out;
     out.reserve(length);
     for (std::uint8_t b : rnd) out.push_back(kB64Url[b & 0x3fU]);
