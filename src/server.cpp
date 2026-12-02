@@ -111,6 +111,20 @@ void require_request_meta(std::string_view revision, std::string_view method, co
     }
 }
 
+// Every 2026-07-28 result says what kind of result it is, and names the
+// server in _meta so a stateless client can attribute it.
+JsonValue stamp_result(JsonValue result, std::string_view revision, const JsonValue& info) {
+    if (revision != McpServer::kRev20260728 || !result.is_object()) return result;
+    if (!result.contains("resultType")) result.set("resultType", "complete");
+    JsonValue* meta = result.find_mut("_meta");
+    if (meta == nullptr || !meta->is_object()) {
+        result.set("_meta", JsonValue::object());
+        meta = result.find_mut("_meta");
+    }
+    meta->set("io.modelcontextprotocol/serverInfo", info);
+    return result;
+}
+
 } // namespace
 
 McpServer::McpServer(std::string name, std::string version, std::string revision)
@@ -230,7 +244,7 @@ std::string McpServer::handle_json(std::string_view raw) const {
     try {
         JsonValue params = extract_rpc_params(req);
         require_request_meta(revision_, *method, params);
-        return make_result_response(id, dispatch_method(*method, params));
+        return make_result_response(id, stamp_result(dispatch_method(*method, params), revision_, server_info()));
     } catch (const RpcFault& fault) {
         return make_error_response(id, fault.code, fault.message, fault.data);
     }
@@ -279,7 +293,7 @@ JsonValue McpServer::handle_discover() const {
     versions.push_back(std::string(kRev20250618));
 
     JsonValue out = JsonValue::object();
-    out.set("resultType", "discover");
+    out.set("resultType", "complete");
     out.set("protocolVersion", revision_);
     out.set("supportedVersions", std::move(versions));
     out.set("serverInfo", server_info());

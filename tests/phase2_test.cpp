@@ -127,7 +127,7 @@ void test_stdio_framing_and_child_process() {
     passmcp::McpClient mem_client(passmcp::StdioTransport::in_memory(srv));
     (void)mem_client.initialize();
     auto disc = mem_client.discover();
-    check(disc.req_string("resultType") == "discover", "discover resultType");
+    check(disc.req_string("resultType") == "complete", "discover resultType");
     check(disc.at("_meta").at("io.modelcontextprotocol/serverInfo").req_string("name") == "demo",
           "discover _meta serverInfo");
 

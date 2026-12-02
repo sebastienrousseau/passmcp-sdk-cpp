@@ -13,6 +13,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -288,6 +289,29 @@ void test_server_requires_request_meta() {
     check(raw_reply(srv, "tools/list", "").contains("result"), "legacy request without _meta still served");
 }
 
+void test_results_carry_result_type() {
+    passmcp::McpServer srv{"typed", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    srv.register_resource("mcp://cfg/a", "a", "text/plain", [](const std::string&) { return std::string{"val"}; });
+    srv.register_prompt("hello", "greet", [](const passmcp::JsonValue&) { return std::string{"hi"}; });
+    auto client = passmcp::McpClient::for_server(srv);
+    passmcp::JsonValue call = passmcp::JsonValue::object();
+    call.set("name", "health");
+    passmcp::JsonValue read = passmcp::JsonValue::object();
+    read.set("uri", "mcp://cfg/a");
+    passmcp::JsonValue get = passmcp::JsonValue::object();
+    get.set("name", "hello");
+    const std::vector<std::pair<std::string, passmcp::JsonValue>> calls{
+        {"server/discover", passmcp::JsonValue::object()}, {"tools/list", passmcp::JsonValue::object()},
+        {"tools/call", call}, {"resources/read", read}, {"prompts/get", get}};
+    for (const auto& [method, params] : calls) {
+        auto res = client.rpc(method, params);
+        check(res.opt_string("resultType") == "complete", method + " resultType is complete");
+        const passmcp::JsonValue* info = res.at("_meta").find("io.modelcontextprotocol/serverInfo");
+        check(info != nullptr && info->opt_string("name") == "typed", method + " _meta serverInfo");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -300,6 +324,7 @@ int main() {
     test_sep2549_origin_and_policy();
     test_client_sends_request_meta();
     test_server_requires_request_meta();
-    std::cout << "passmcp-sdk-cpp: all 8 test suites passed\n";
+    test_results_carry_result_type();
+    std::cout << "passmcp-sdk-cpp: all 9 test suites passed\n";
     return 0;
 }
