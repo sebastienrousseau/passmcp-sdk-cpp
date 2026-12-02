@@ -39,6 +39,9 @@ release stream with its first signed tag.
   `McpServer::handle_json` (the stdio path) and
   `HttpServerProcessor::handle_wire` (the HTTP path); `make fuzz` runs them
   under ASan and UBSan, and `make check` replays their seed corpus.
+- **Release provenance**: each GitHub release attaches the source archive and
+  its SLSA build provenance (`passmcp-sdk-cpp-<version>.tar.gz.intoto.jsonl`);
+  verify with `gh attestation verify <archive> --owner sebastienrousseau`.
 
 ## [0.0.10] - 2026-11-13
 
