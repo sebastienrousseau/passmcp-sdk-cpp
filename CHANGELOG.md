@@ -36,6 +36,11 @@ release stream with its first signed tag.
   `data.requested`, and a header that disagrees with `_meta`'s
   `protocolVersion` with `400` and `-32020`. A handshake revision in the
   header serves the request with legacy semantics.
+- **Doubles round-trip exactly**: `JsonValue::dump` wrote doubles with six
+  significant digits, so `0.1234567` became `0.123457`, and wrote `-0.0` as
+  `-0`, which reads back as the integer `0`. It now writes the shortest text
+  that reads back as the same double (`std::to_chars`) and keeps negative
+  zero as `-0.0`. ClusterFuzzLite found the `-0.0` case on its first run.
 - **`resultType` on every result**: `2026-07-28` results carry
   `resultType: "complete"` (`server/discover` previously answered the undefined
   value `"discover"`) and `_meta["io.modelcontextprotocol/serverInfo"]`.

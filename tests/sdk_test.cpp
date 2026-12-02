@@ -7,6 +7,7 @@
 #include <passmcp/server.hpp>
 #include <passmcp/sha2.hpp>
 
+#include <cmath>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -90,6 +91,16 @@ void test_json_parser() {
     check(obj.at("f").as_number() == -25.0, "float parse");
     auto round = passmcp::JsonValue::parse(obj.dump());
     check(round.req_string("msg") == obj.req_string("msg"), "JSON dump/parse round-trip");
+    // Doubles serialise to text that reads back as the same double: -0.0
+    // must not turn into the integer 0, and no digits may be dropped.
+    for (const char* text : {"[-0.0]", "[0.1234567]", "[1234567.5]", "[2.5e-300]"}) {
+        const std::string once = passmcp::JsonValue::parse(text).dump();
+        check(passmcp::JsonValue::parse(once).dump() == once, std::string("double round-trip stable: ") + text);
+        check(passmcp::JsonValue::parse(once).as_array()[0].as_number() == passmcp::JsonValue::parse(text).as_array()[0].as_number(),
+              std::string("double round-trip exact: ") + text);
+    }
+    check(std::signbit(passmcp::JsonValue::parse(passmcp::JsonValue::parse("-0.0").dump()).as_number()),
+          "-0.0 keeps its sign");
 
     expect_throws<std::invalid_argument>([] { (void)passmcp::JsonValue::parse("{bad}"); }, "unquoted key");
     expect_throws<std::invalid_argument>([] { (void)passmcp::JsonValue::parse("{} extra"); }, "trailing token");
