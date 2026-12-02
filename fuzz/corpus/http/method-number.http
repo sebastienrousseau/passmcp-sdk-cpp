@@ -1,0 +1,6 @@
+POST /mcp HTTP/1.1
+Host: x
+MCP-Protocol-Version: 2026-07-28
+Content-Length: 35
+
+{"jsonrpc":"2.0","id":1,"method":5}
