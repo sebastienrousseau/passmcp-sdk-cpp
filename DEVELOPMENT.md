@@ -16,3 +16,8 @@ Local equivalents of every CI gate for `passmcp-sdk-cpp` (C++20 / CMake 3.24+).
 | Ecosystem manifest check | `make family` |
 | Lockstep version check | `make lockstep` |
 | Runnable example | `make example` |
+| libFuzzer, 30 s per target | `make fuzz` (clang with libFuzzer; on macOS `FUZZ_CXX=$(brew --prefix llvm)/bin/clang++`) |
+
+`make check` builds the fuzz targets in `fuzz/` with a replay `main` and runs
+their seed corpus under `ctest`, so a compiler without libFuzzer still checks
+them.

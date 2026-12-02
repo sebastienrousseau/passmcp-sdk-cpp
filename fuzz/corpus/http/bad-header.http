@@ -1,0 +1,4 @@
+POST /mcp HTTP/1.1
+Broken header
+
+{}

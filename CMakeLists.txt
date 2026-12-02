@@ -9,6 +9,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(PASSMCP_SDK_BUILD_FUZZERS "Build the fuzz targets in fuzz/" OFF)
+
 if(MSVC)
   add_compile_options(/W4 /WX)
 else()
@@ -60,6 +62,10 @@ target_compile_definitions(phase2_test PRIVATE
 
 add_test(NAME passmcp_sdk_test COMMAND sdk_test)
 add_test(NAME passmcp_phase2_test COMMAND phase2_test)
+
+if(PASSMCP_SDK_BUILD_FUZZERS)
+  add_subdirectory(fuzz)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS passmcp_sdk

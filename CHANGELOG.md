@@ -35,6 +35,10 @@ release stream with its first signed tag.
   `verify_authorization_response_issuer` compares a redirect's `iss` with the
   issuer by exact string comparison, rejecting a missing `iss` when the server
   advertised support.
+- **libFuzzer targets**: `fuzz/` fuzzes `JsonValue::parse` with
+  `McpServer::handle_json` (the stdio path) and
+  `HttpServerProcessor::handle_wire` (the HTTP path); `make fuzz` runs them
+  under ASan and UBSan, and `make check` replays their seed corpus.
 
 ## [0.0.10] - 2026-11-13
 

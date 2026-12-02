@@ -1,0 +1,7 @@
+POST /mcp HTTP/1.1
+Host: localhost
+Origin: http://localhost
+Content-Type: application/json
+Content-Length: 149
+
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"fuzz","version":"0"}}}

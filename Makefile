@@ -5,19 +5,29 @@ CMAKE ?= cmake
 CTEST ?= ctest
 BUILD_DIR ?= build
 
+# The gate builds the fuzz targets with a replay main and runs their seed
+# corpus under ctest. `make fuzz` runs them under libFuzzer, which needs
+# clang with the compiler-rt fuzzer runtime (not Apple clang; on macOS,
+# FUZZ_CXX=$$(brew --prefix llvm)/bin/clang++).
+FUZZ_CXX ?= clang++
+FUZZ_DIR ?= build-fuzz
+FUZZ_SECONDS ?= 30
+FUZZ_FLAGS ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
+FUZZ_TARGETS = json http
+
 LOCAL_ECOSYSTEM := $(abspath ../../Go/passmcp/ecosystem.json)
 ifneq ($(wildcard $(LOCAL_ECOSYSTEM)),)
 PASSMCP_ECOSYSTEM_URL ?= file://$(LOCAL_ECOSYSTEM)
 endif
 
-.PHONY: all check configure build lint test reuse family lockstep example clean
+.PHONY: all check configure build lint test reuse family lockstep example fuzz clean
 
 all: check
 
 check: lint test reuse family lockstep example
 
 configure:
-	$(CMAKE) -B $(BUILD_DIR)
+	$(CMAKE) -B $(BUILD_DIR) -DPASSMCP_SDK_BUILD_FUZZERS=ON -DPASSMCP_SDK_FUZZ_ENGINE=standalone
 
 build: configure
 	$(CMAKE) --build $(BUILD_DIR)
@@ -39,5 +49,21 @@ lockstep:
 example: build
 	./$(BUILD_DIR)/quickstart
 
+# libFuzzer with ASan and UBSan, FUZZ_SECONDS per target. New inputs go
+# to $(FUZZ_DIR)/corpus, crash reproducers to $(FUZZ_DIR)/artifacts.
+fuzz:
+	$(CMAKE) -S . -B $(FUZZ_DIR) -DCMAKE_CXX_COMPILER=$(FUZZ_CXX) -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+	  -DPASSMCP_SDK_BUILD_FUZZERS=ON -DPASSMCP_SDK_FUZZ_ENGINE=libfuzzer \
+	  "-DCMAKE_CXX_FLAGS=$(FUZZ_FLAGS)" "-DCMAKE_EXE_LINKER_FLAGS=$(FUZZ_FLAGS)"
+	$(CMAKE) --build $(FUZZ_DIR) --parallel
+	@mkdir -p $(FUZZ_DIR)/artifacts
+	@for target in $(FUZZ_TARGETS); do \
+	  mkdir -p $(FUZZ_DIR)/corpus/$$target; \
+	  echo "== passmcp_fuzz_$$target for $(FUZZ_SECONDS)s"; \
+	  $(FUZZ_DIR)/fuzz/passmcp_fuzz_$$target -max_total_time=$(FUZZ_SECONDS) \
+	    -artifact_prefix=$(FUZZ_DIR)/artifacts/$$target- -print_final_stats=1 \
+	    $(FUZZ_DIR)/corpus/$$target fuzz/corpus/$$target || exit 1; \
+	done
+
 clean:
-	rm -rf $(BUILD_DIR)
+	rm -rf $(BUILD_DIR) $(FUZZ_DIR)
