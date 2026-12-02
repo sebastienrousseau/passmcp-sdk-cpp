@@ -67,6 +67,7 @@ public:
     [[nodiscard]] std::string handle_wire(std::string_view raw_http);
 
 private:
+    [[nodiscard]] HttpResponse handle_unguarded(const HttpRequest& request);
     [[nodiscard]] std::optional<HttpResponse> check_bearer(const HttpRequest& request) const;
     [[nodiscard]] HttpResponse handle_post(const HttpRequest& request);
     [[nodiscard]] HttpResponse dispatch_post_body(const HttpRequest& request, std::string_view method);

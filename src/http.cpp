@@ -112,10 +112,17 @@ bool reply_has_any_error(std::string_view raw_reply) {
     return err != nullptr && !err->is_null();
 }
 
+// The peer chooses every field's type: read one only when it is a string,
+// where opt_string would throw on a number or an object.
+std::optional<std::string> peer_string(const JsonValue& obj, std::string_view key) {
+    const JsonValue* v = obj.find(key);
+    return (v != nullptr && v->is_string()) ? std::optional<std::string>(v->as_string()) : std::nullopt;
+}
+
 std::optional<std::string> extract_body_target(const JsonValue* params) {
     if (params == nullptr || !params->is_object()) return std::nullopt;
-    if (auto n = params->opt_string("name"); n.has_value()) return n;
-    if (auto u = params->opt_string("uri"); u.has_value()) return u;
+    if (auto n = peer_string(*params, "name"); n.has_value()) return n;
+    if (auto u = peer_string(*params, "uri"); u.has_value()) return u;
     return std::nullopt;
 }
 
@@ -235,6 +242,17 @@ HttpServerProcessor& HttpServerProcessor::enable_sessions(bool enabled) {
 }
 
 HttpResponse HttpServerProcessor::handle(const HttpRequest& request) {
+    // The request is untrusted and validators and readers are application
+    // code: nothing they throw may leave here, or one request could end the
+    // process. The exception text stays out of the reply.
+    try {
+        return handle_unguarded(request);
+    } catch (...) {
+        return json_http_reply(500, rpc_err_json(JsonValue(nullptr), -32603, "Internal error"));
+    }
+}
+
+HttpResponse HttpServerProcessor::handle_unguarded(const HttpRequest& request) {
     if (!server_->origin_guard().is_allowed(request.header("Origin").value_or(""))) {
         return HttpResponse{403, {}, ""};
     }
@@ -271,7 +289,7 @@ HttpResponse HttpServerProcessor::handle_post(const HttpRequest& request) {
         return json_http_reply(400, rpc_err_json(JsonValue(nullptr), -32600, "Invalid Request"));
     }
     JsonValue id = extract_rpc_id(env.find("id"));
-    std::string method = env.opt_string("method").value_or("");
+    std::string method = peer_string(env, "method").value_or("");
     if (auto mismatch = check_mirrored_headers(request, env, id, method); mismatch.has_value()) {
         return *mismatch;
     }

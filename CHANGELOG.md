@@ -24,6 +24,15 @@ release stream with its first signed tag.
   `generate_pkce_verifier` no longer falls back to `std::random_device`.
   Where no OS source is reachable, `initialize` with sessions on answers
   `500` and `generate_pkce_verifier` throws. Affects 0.0.10.
+- **A request can no longer throw out of `HttpServerProcessor::handle`**
+  ([GHSA-w8hw-2qp9-v5cm](https://github.com/sebastienrousseau/passmcp-sdk-cpp/security/advisories/GHSA-w8hw-2qp9-v5cm)).
+  A body whose `method`, or `params.name` under an `MCP-Name` header, was
+  not a string threw `std::invalid_argument`, ending any application that
+  did not catch it. Such fields are now read only when they are strings,
+  `handle` answers `500`/`-32603` for anything thrown beneath it (a bearer
+  validator included), and `handle_json` answers `-32603` when a resource
+  reader or prompt renderer throws, without echoing the exception text.
+  Affects 0.0.10.
 
 ## [0.0.10] - 2026-11-13
 
