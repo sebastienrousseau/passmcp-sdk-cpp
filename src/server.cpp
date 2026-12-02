@@ -273,6 +273,10 @@ std::string McpServer::handle_json(std::string_view raw, Connection& conn) const
         return make_result_response(id, stamp_result(dispatch_method(*method, params, revision_), revision_, server_info()));
     } catch (const RpcFault& fault) {
         return make_error_response(id, fault.code, fault.message, fault.data);
+    } catch (...) {
+        // A reader or renderer failed: report it without its text, which may
+        // carry internal detail, and keep the caller's process alive.
+        return make_error_response(id, -32603, "Internal error", std::nullopt);
     }
 }
 
