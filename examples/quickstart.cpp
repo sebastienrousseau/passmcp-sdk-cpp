@@ -10,7 +10,7 @@
 #include <string>
 
 int main() {
-    passmcp::McpServer srv{"billing", "0.0.10"};
+    passmcp::McpServer srv{"billing", "0.0.11"};
     srv.set_cache_hints(passmcp::CacheHints::public_scope(30000));
     srv.register_read_only_tool("health", "Read-only health probe",
         [](const std::string&) { return std::string{"ok"}; });

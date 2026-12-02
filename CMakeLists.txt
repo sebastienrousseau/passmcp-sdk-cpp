@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.24)
 
-project(passmcp_sdk VERSION 0.0.10 LANGUAGES CXX)
+project(passmcp_sdk VERSION 0.0.11 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
