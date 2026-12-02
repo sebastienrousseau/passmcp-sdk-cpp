@@ -7,12 +7,17 @@
 #include <passmcp/server.hpp>
 #include <passmcp/sha2.hpp>
 
+#include <bit>
+#include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -88,6 +93,19 @@ void test_json_parser() {
     check(obj.at("f").as_number() == -25.0, "float parse");
     auto round = passmcp::JsonValue::parse(obj.dump());
     check(round.req_string("msg") == obj.req_string("msg"), "JSON dump/parse round-trip");
+    // Doubles serialise to text that reads back as the same double: -0.0
+    // must not turn into the integer 0, and no digits may be dropped.
+    for (const char* text : {"[-0.0]", "[0.1234567]", "[1234567.5]", "[2.5e-300]"}) {
+        const std::string once = passmcp::JsonValue::parse(text).dump();
+        check(passmcp::JsonValue::parse(once).dump() == once, std::string("double round-trip stable: ") + text);
+        // Bit-for-bit: the same double, sign of zero included.
+        const auto bits = [](const std::string& json) {
+            return std::bit_cast<std::uint64_t>(passmcp::JsonValue::parse(json).as_array()[0].as_number());
+        };
+        check(bits(once) == bits(text), std::string("double round-trip exact: ") + text);
+    }
+    check(std::signbit(passmcp::JsonValue::parse(passmcp::JsonValue::parse("-0.0").dump()).as_number()),
+          "-0.0 keeps its sign");
 
     expect_throws<std::invalid_argument>([] { (void)passmcp::JsonValue::parse("{bad}"); }, "unquoted key");
     expect_throws<std::invalid_argument>([] { (void)passmcp::JsonValue::parse("{} extra"); }, "trailing token");
@@ -244,6 +262,115 @@ void test_sep2549_origin_and_policy() {
     check(permissive.call_tool("wipe") == "wiped" && mutations == 1, "allowing_mutations permits wipe");
 }
 
+void test_client_sends_request_meta() {
+    passmcp::McpServer srv{"meta", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    std::vector<passmcp::JsonValue> sent;
+    passmcp::McpClient client([&](const std::string& raw) {
+        sent.push_back(passmcp::JsonValue::parse(raw));
+        return srv.handle_json(raw);
+    });
+    (void)client.discover();
+    (void)client.list_tools();
+    check(client.call_tool("health") == "ok", "health over metadata-carrying client");
+    check(sent.size() == 3, "three requests sent");
+    for (const auto& req : sent) {
+        const passmcp::JsonValue* meta = req.at("params").find("_meta");
+        check(meta != nullptr && meta->is_object(), "request carries params._meta");
+        check(meta->opt_string("io.modelcontextprotocol/protocolVersion") == "2026-07-28",
+              "_meta protocolVersion is 2026-07-28");
+        const passmcp::JsonValue* caps = meta->find("io.modelcontextprotocol/clientCapabilities");
+        check(caps != nullptr && caps->is_object(), "_meta clientCapabilities is an object");
+    }
+}
+
+passmcp::JsonValue raw_reply(const passmcp::McpServer& srv, const std::string& method, const std::string& meta) {
+    std::string params = meta.empty() ? "{}" : R"({"_meta":)" + meta + "}";
+    return passmcp::JsonValue::parse(
+        srv.handle_json(R"({"jsonrpc":"2.0","id":7,"method":")" + method + R"(","params":)" + params + "}"));
+}
+
+void test_server_requires_request_meta() {
+    passmcp::McpServer srv{"meta", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    const std::string ver_only = R"({"io.modelcontextprotocol/protocolVersion":"2026-07-28"})";
+    const std::string caps_only = R"({"io.modelcontextprotocol/clientCapabilities":{}})";
+    const std::string both =
+        R"({"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}})";
+    auto code_of = [](const passmcp::JsonValue& r) { return r.at("error").opt_int("code", 0); };
+    check(code_of(raw_reply(srv, "tools/list", ver_only)) == -32602, "missing clientCapabilities -> -32602");
+    check(code_of(raw_reply(srv, "tools/list", caps_only)) == -32602, "missing protocolVersion -> -32602");
+    check(code_of(raw_reply(srv, "server/discover", "")) == -32602, "server/discover without _meta -> -32602");
+    check(raw_reply(srv, "tools/list", both).contains("result"), "complete _meta accepted");
+    check(code_of(raw_reply(srv, "tools/list", "")) == -32602,
+          "request without _meta and without a legacy initialize -> -32602");
+}
+
+// A dual-era server serves legacy semantics only to a client that opened
+// with initialize (2026-07-28 versioning, Backward Compatibility).
+void test_legacy_only_after_initialize() {
+    passmcp::McpServer srv{"dual", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    passmcp::McpServer::Connection conn;
+    auto send = [&](const std::string& body) { return passmcp::JsonValue::parse(srv.handle_json(body, conn)); };
+    auto code_of = [](const passmcp::JsonValue& r) { return r.at("error").opt_int("code", 0); };
+
+    check(code_of(send(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})")) == -32602,
+          "bare tools/list before initialize -> -32602");
+    auto init = send(R"({"jsonrpc":"2.0","id":2,"method":"initialize",)"
+                     R"("params":{"protocolVersion":"2025-11-25","capabilities":{}}})");
+    check(init.at("result").req_string("protocolVersion") == "2025-11-25", "legacy initialize negotiates 2025-11-25");
+    check(conn.legacy_revision == "2025-11-25", "connection marked legacy");
+    auto list = send(R"({"jsonrpc":"2.0","id":3,"method":"tools/list"})");
+    check(list.contains("result"), "bare tools/list served after legacy initialize");
+    check(!list.at("result").contains("resultType"), "legacy result carries no resultType");
+
+    passmcp::McpServer::Connection fresh;
+    auto old = passmcp::JsonValue::parse(srv.handle_json(
+        R"({"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2024-11-05"}})", fresh));
+    check(old.at("result").req_string("protocolVersion") == "2025-11-25", "unknown legacy version -> 2025-11-25");
+    passmcp::McpServer::Connection odd;
+    auto bad = passmcp::JsonValue::parse(srv.handle_json(
+        R"({"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":{"na":"0"}}})", odd));
+    check(bad.at("result").req_string("protocolVersion") == "2025-11-25", "non-string protocolVersion -> 2025-11-25");
+}
+
+void test_results_carry_result_type() {
+    passmcp::McpServer srv{"typed", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    srv.register_resource("mcp://cfg/a", "a", "text/plain", [](const std::string&) { return std::string{"val"}; });
+    srv.register_prompt("hello", "greet", [](const passmcp::JsonValue&) { return std::string{"hi"}; });
+    auto client = passmcp::McpClient::for_server(srv);
+    passmcp::JsonValue call = passmcp::JsonValue::object();
+    call.set("name", "health");
+    passmcp::JsonValue read = passmcp::JsonValue::object();
+    read.set("uri", "mcp://cfg/a");
+    passmcp::JsonValue get = passmcp::JsonValue::object();
+    get.set("name", "hello");
+    const std::vector<std::pair<std::string, passmcp::JsonValue>> calls{
+        {"server/discover", passmcp::JsonValue::object()}, {"tools/list", passmcp::JsonValue::object()},
+        {"tools/call", call}, {"resources/read", read}, {"prompts/get", get}};
+    for (const auto& [method, params] : calls) {
+        auto res = client.rpc(method, params);
+        check(res.opt_string("resultType") == "complete", method + " resultType is complete");
+        const passmcp::JsonValue* info = res.at("_meta").find("io.modelcontextprotocol/serverInfo");
+        check(info != nullptr && info->opt_string("name") == "typed", method + " _meta serverInfo");
+    }
+}
+
+void test_resource_read_cache_hints() {
+    passmcp::McpServer srv{"cached", "0.0.11"};
+    srv.set_cache_hints(passmcp::CacheHints::private_scope(4500));
+    srv.register_resource("mcp://cfg/a", "a", "text/plain", [](const std::string&) { return std::string{"val"}; });
+    auto client = passmcp::McpClient::for_server(srv);
+    passmcp::JsonValue read = passmcp::JsonValue::object();
+    read.set("uri", "mcp://cfg/a");
+    auto res = client.rpc("resources/read", read);
+    check(res.contains("ttlMs") && res.contains("cacheScope"), "resources/read carries ttlMs and cacheScope");
+    auto hints = passmcp::CacheHints::from_result(res);
+    check(hints.ttl_ms() == 4500 && hints.cache_scope() == "private", "resources/read SEP-2549 values");
+}
+
 } // namespace
 
 int main() {
@@ -254,6 +381,11 @@ int main() {
     test_attestation_tampering(fixture);
     test_capabilities_and_sep2164();
     test_sep2549_origin_and_policy();
-    std::cout << "passmcp-sdk-cpp: all 6 test suites passed\n";
+    test_client_sends_request_meta();
+    test_server_requires_request_meta();
+    test_legacy_only_after_initialize();
+    test_results_carry_result_type();
+    test_resource_read_cache_hints();
+    std::cout << "passmcp-sdk-cpp: all 11 test suites passed\n";
     return 0;
 }

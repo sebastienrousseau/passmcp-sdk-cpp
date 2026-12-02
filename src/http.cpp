@@ -147,6 +147,78 @@ JsonValue extract_rpc_id(const JsonValue* raw_id) {
     return JsonValue(nullptr);
 }
 
+const JsonValue& params_of(const JsonValue& env) {
+    static const JsonValue empty = JsonValue::object();
+    const JsonValue* params = env.find("params");
+    return params != nullptr ? *params : empty;
+}
+
+// A 2026-07-28 request missing its required _meta is refused with -32602
+// and, on the Streamable HTTP binding, status 400. initialize may open
+// bare: it is how a client selects legacy semantics.
+bool lacks_request_meta(const JsonValue& env, std::string_view method, std::string_view header_version) {
+    if (header_version != McpServer::kRev20260728 || env.find("id") == nullptr || method == "initialize") return false;
+    return detail::request_meta_error(params_of(env)).has_value();
+}
+
+bool is_supported_version(std::string_view version) {
+    const JsonValue versions = McpServer::supported_versions();
+    for (const auto& v : versions.as_array()) {
+        if (v.as_string() == version) return true;
+    }
+    return false;
+}
+
+HttpResponse unsupported_version_reply(const JsonValue& id, const std::string& requested) {
+    JsonValue data = JsonValue::object();
+    data.set("supported", McpServer::supported_versions());
+    data.set("requested", requested);
+    JsonValue err = JsonValue::object();
+    err.set("code", -32022);
+    err.set("message", "Unsupported protocol version");
+    err.set("data", std::move(data));
+    JsonValue env = JsonValue::object();
+    env.set("jsonrpc", "2.0");
+    env.set("id", id);
+    env.set("error", std::move(err));
+    return json_http_reply(400, env.dump());
+}
+
+// Streamable HTTP, Protocol Version Header, for a 2026-07-28 server: every
+// POST names its revision (only a bare legacy initialize may omit it), the
+// revision must be one this server serves, and it must match _meta.
+std::optional<HttpResponse> check_protocol_version(
+    const HttpRequest& request, const JsonValue& env, const JsonValue& id, std::string_view method) {
+    auto ver = request.header("MCP-Protocol-Version");
+    const JsonValue& params = params_of(env);
+    if (!ver.has_value()) {
+        if (method == "initialize" && !detail::has_request_meta(params)) return std::nullopt;
+        return json_http_reply(400, rpc_err_json(id, -32020, "HeaderMismatch: MCP-Protocol-Version header is required"));
+    }
+    if (!is_supported_version(*ver)) return unsupported_version_reply(id, *ver);
+    auto meta_ver = detail::request_meta_version(params);
+    if (meta_ver.has_value() && *meta_ver != *ver) {
+        return json_http_reply(
+            400, rpc_err_json(id, -32020, "HeaderMismatch: MCP-Protocol-Version disagrees with _meta"));
+    }
+    return std::nullopt;
+}
+
+// The 2026-07-28 checks on a POST before it reaches the server. A
+// handshake revision in the header is a legacy client past its initialize
+// (2025-06-18 and later send it on every request), so `conn` is marked
+// legacy for it.
+std::optional<HttpResponse> admit_stateless_post(const McpServer& server, const HttpRequest& request,
+                                                 const JsonValue& env, std::string_view method,
+                                                 McpServer::Connection& conn) {
+    JsonValue id = extract_rpc_id(env.find("id"));
+    if (auto bad = check_protocol_version(request, env, id, method); bad.has_value()) return bad;
+    std::string header_version = request.header("MCP-Protocol-Version").value_or("");
+    if (lacks_request_meta(env, method, header_version)) return json_http_reply(400, server.handle_json(request.body));
+    if (header_version != McpServer::kRev20260728) conn.legacy_revision = std::move(header_version);
+    return std::nullopt;
+}
+
 std::string decode_client_http_response(const HttpResponse& resp) {
     if (resp.status == 202) return "";
     if (resp.status == 401) {
@@ -293,17 +365,22 @@ HttpResponse HttpServerProcessor::handle_post(const HttpRequest& request) {
     if (auto mismatch = check_mirrored_headers(request, env, id, method); mismatch.has_value()) {
         return *mismatch;
     }
+    McpServer::Connection conn;
+    if (server_->revision() == McpServer::kRev20260728) {
+        if (auto bad = admit_stateless_post(*server_, request, env, method, conn); bad.has_value()) return *bad;
+    }
     if (requires_existing_session(method)) {
         auto sid = request.header("Mcp-Session-Id");
         if (!sid.has_value() || active_sessions_.find(*sid) == active_sessions_.end()) {
             return HttpResponse{404, {}, ""};
         }
     }
-    return dispatch_post_body(request, method);
+    return dispatch_post_body(request, method, conn);
 }
 
-HttpResponse HttpServerProcessor::dispatch_post_body(const HttpRequest& request, std::string_view method) {
-    std::string reply = server_->handle_json(request.body);
+HttpResponse HttpServerProcessor::dispatch_post_body(
+    const HttpRequest& request, std::string_view method, McpServer::Connection& conn) {
+    std::string reply = server_->handle_json(request.body, conn);
     if (reply.empty()) return HttpResponse{202, {}, ""};
     if (is_stateless_request(request) && reply_has_error_code(reply, -32601)) {
         return json_http_reply(404, std::move(reply));

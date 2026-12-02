@@ -1,4 +1,5 @@
 build/
+build-fuzz/
 Testing/
 compile_commands.json
 *.o

@@ -14,6 +14,60 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Fixed
+
+- **MCP `2026-07-28` request metadata**: `McpServer` rejects a request whose
+  `params._meta` lacks `io.modelcontextprotocol/protocolVersion` or
+  `io.modelcontextprotocol/clientCapabilities` with `-32602` (HTTP `400` from
+  `HttpServerProcessor`); `server/discover` requires both. `McpClient` now
+  sends both keys on every `2026-07-28` request.
+- **Legacy semantics only after `initialize`**: a `2026-07-28` server no
+  longer serves a request without `_meta` as older-revision traffic. As the
+  revision's backward-compatibility rules require of a dual-era server, only
+  a client that opens with `initialize` gets legacy semantics: the server
+  negotiates the handshake revision it asked for (`2025-11-25` when it asked
+  for one this server does not serve) and serves bare requests on that
+  connection. Any other bare request gets `-32602`. `McpServer::Connection`
+  carries that state; `serve_stdio` keeps one per stream.
+- **`MCP-Protocol-Version` on Streamable HTTP**: `HttpServerProcessor`
+  answers a `2026-07-28` server's POST without the header with `400` and
+  `-32020` (only a bare legacy `initialize` may omit it), an unsupported
+  version with `400` and `-32022` listing `data.supported` and
+  `data.requested`, and a header that disagrees with `_meta`'s
+  `protocolVersion` with `400` and `-32020`. A handshake revision in the
+  header serves the request with legacy semantics.
+- **Doubles round-trip exactly**: `JsonValue::dump` wrote doubles with six
+  significant digits, so `0.1234567` became `0.123457`, and wrote `-0.0` as
+  `-0`, which reads back as the integer `0`. It now writes the shortest text
+  that reads back as the same double (`std::to_chars`) and keeps negative
+  zero as `-0.0`. ClusterFuzzLite found the `-0.0` case on its first run.
+- **`resultType` on every result**: `2026-07-28` results carry
+  `resultType: "complete"` (`server/discover` previously answered the undefined
+  value `"discover"`) and `_meta["io.modelcontextprotocol/serverInfo"]`.
+- **SEP-2549 on `resources/read`**: `ttlMs` and `cacheScope` are emitted on
+  `resources/read` results, as they already were on list results.
+
+### Added
+
+- **RFC 9207 issuer identification**: `AuthorizationServerMetadata` records
+  `authorization_response_iss_parameter_supported`, and
+  `verify_authorization_response_issuer` compares a redirect's `iss` with the
+  issuer by exact string comparison, rejecting a missing `iss` when the server
+  advertised support.
+- **libFuzzer targets**: `fuzz/` fuzzes `JsonValue::parse` with
+  `McpServer::handle_json` (the stdio path) and
+  `HttpServerProcessor::handle_wire` (the HTTP path); `make fuzz` runs them
+  under ASan and UBSan, and `make check` replays their seed corpus.
+- **ClusterFuzzLite**: CI builds the libFuzzer targets in OSS-Fuzz's
+  base image (`.clusterfuzzlite/`) and fuzzes the code each pull request
+  changes for 300 seconds under AddressSanitizer and
+  UndefinedBehaviorSanitizer (`.github/workflows/cflite_pr.yml`). The
+  actions and the image digest are pinned and tracked by Dependabot;
+  ADR 0002 records their approval.
+- **Release provenance**: each GitHub release attaches the source archive and
+  its SLSA build provenance (`passmcp-sdk-cpp-<version>.tar.gz.intoto.jsonl`);
+  verify with `gh attestation verify <archive> --owner sebastienrousseau`.
+
 ### Security
 
 - **Session IDs and PKCE verifiers come only from the OS random source**

@@ -1,0 +1,8 @@
+POST /mcp HTTP/1.1
+Host: x
+MCP-Protocol-Version: 2026-07-28
+MCP-Method: tools/call
+MCP-Name: x
+Content-Length: 66
+
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":5}}

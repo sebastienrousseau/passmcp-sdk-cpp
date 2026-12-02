@@ -11,6 +11,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -128,7 +129,7 @@ void test_stdio_framing_and_child_process() {
     passmcp::McpClient mem_client(passmcp::StdioTransport::in_memory(srv));
     (void)mem_client.initialize();
     auto disc = mem_client.discover();
-    check(disc.req_string("resultType") == "discover", "discover resultType");
+    check(disc.req_string("resultType") == "complete", "discover resultType");
     check(disc.at("_meta").at("io.modelcontextprotocol/serverInfo").req_string("name") == "demo",
           "discover _meta serverInfo");
 
@@ -176,6 +177,7 @@ void test_http_processor_wire_and_sessions() {
 
     passmcp::HttpRequest note{"POST", "/mcp", {}, R"({"jsonrpc":"2.0","method":"notifications/initialized"})"};
     note.set_header("Authorization", "Bearer secret-tok");
+    note.set_header("MCP-Protocol-Version", "2025-11-25");
     auto note_resp = proc.handle(note);
     check(note_resp.status == 202 && note_resp.body.empty(), "HTTP notification -> 202 empty");
 
@@ -186,8 +188,12 @@ void test_http_processor_wire_and_sessions() {
     auto mm_resp = proc.handle(mismatch);
     check(mm_resp.status == 400 && mm_resp.body.find("-32020") != std::string::npos, "HTTP -32020 header mismatch");
 
-    passmcp::HttpRequest unk{"POST", "/mcp", {}, R"({"jsonrpc":"2.0","id":2,"method":"sampling/createMessage"})"};
+    passmcp::HttpRequest unk{"POST", "/mcp", {},
+        R"({"jsonrpc":"2.0","id":2,"method":"sampling/createMessage","params":{"_meta":{)"
+        R"("io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}})"};
     unk.set_header("Authorization", "Bearer secret-tok");
+    unk.set_header("MCP-Protocol-Version", "2026-07-28");
+    unk.set_header("MCP-Method", "sampling/createMessage");
     auto unk_resp = proc.handle(unk);
     check(unk_resp.status == 404 && unk_resp.body.find("-32601") != std::string::npos, "HTTP stateless -32601 -> 404");
 
@@ -200,6 +206,54 @@ void test_http_processor_wire_and_sessions() {
     args.set("endpoint", "stdio://local");
     check(wire_client.call_tool("inspect_target", args).find("\"stdio\"") != std::string::npos,
           "HTTP/1.1 wire client <-> server round-trip");
+}
+
+void test_http_request_meta_required() {
+    auto srv = make_demo_server();
+    passmcp::HttpServerProcessor proc(srv);
+    passmcp::HttpRequest no_caps{"POST", "/mcp", {},
+        R"({"jsonrpc":"2.0","id":3,"method":"tools/list",)"
+        R"("params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}})"};
+    no_caps.set_header("MCP-Protocol-Version", "2026-07-28");
+    no_caps.set_header("MCP-Method", "tools/list");
+    auto no_caps_resp = proc.handle(no_caps);
+    check(no_caps_resp.status == 400 && no_caps_resp.body.find("-32602") != std::string::npos,
+          "HTTP request missing _meta clientCapabilities -> 400 -32602");
+}
+
+// Streamable HTTP, Protocol Version Header: every POST carries
+// MCP-Protocol-Version (400 -32020 when missing), an unsupported version is
+// 400 -32022, and the header must match _meta's protocolVersion.
+void test_http_protocol_version_header() {
+    auto srv = make_demo_server();
+    passmcp::HttpServerProcessor proc(srv);
+    const std::string meta =
+        R"("params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",)"
+        R"("io.modelcontextprotocol/clientCapabilities":{}}}})";
+    const std::string list = R"({"jsonrpc":"2.0","id":5,"method":"tools/list",)" + meta;
+    auto post = [&](const std::string& body, const char* version) {
+        passmcp::HttpRequest req{"POST", "/mcp", {}, body};
+        if (version != nullptr) req.set_header("MCP-Protocol-Version", version);
+        return proc.handle(req);
+    };
+    auto missing = post(list, nullptr);
+    check(missing.status == 400 && missing.body.find("-32020") != std::string::npos,
+          "HTTP POST without MCP-Protocol-Version -> 400 -32020");
+    auto unsupported = post(list, "1999-01-01");
+    check(unsupported.status == 400 && unsupported.body.find("-32022") != std::string::npos &&
+              unsupported.body.find("\"requested\":\"1999-01-01\"") != std::string::npos,
+          "HTTP unsupported MCP-Protocol-Version -> 400 -32022 with data.requested");
+    auto mismatch = post(list, "2025-11-25");
+    check(mismatch.status == 400 && mismatch.body.find("-32020") != std::string::npos,
+          "HTTP header disagreeing with _meta protocolVersion -> 400 -32020");
+    check(post(list, "2026-07-28").status == 200, "HTTP matching header and _meta -> 200");
+    auto legacy = post(R"({"jsonrpc":"2.0","id":6,"method":"tools/list"})", "2025-11-25");
+    check(legacy.status == 200 && legacy.body.find("\"result\"") != std::string::npos,
+          "HTTP legacy-version header serves a bare request");
+    auto opening = post(R"({"jsonrpc":"2.0","id":7,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})",
+                        nullptr);
+    check(opening.status == 200 && opening.body.find("2025-06-18") != std::string::npos,
+          "HTTP legacy initialize without the header is answered");
 }
 
 void test_http_sessions() {
@@ -359,16 +413,46 @@ void test_oauth_and_schema_validation() {
     (void)expect_rpc_code([&] { (void)client.rpc("prompts/get", bad_prompt); }, -32602, "missing prompt arg");
 }
 
+void test_rfc9207_issuer_identification() {
+    const std::string base =
+        R"({"issuer":"https://auth.example.com","authorization_endpoint":"https://auth.example.com/authorize",)"
+        R"("token_endpoint":"https://auth.example.com/token","code_challenge_methods_supported":["S256"])";
+    auto strict = passmcp::validate_authorization_server_metadata(
+        base + R"(,"authorization_response_iss_parameter_supported":true})");
+    check(strict.authorization_response_iss_parameter_supported, "RFC 9207 support flag parsed");
+    passmcp::verify_authorization_response_issuer(strict, std::string{"https://auth.example.com"});
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(strict, std::nullopt);
+    }, "RFC 9207 missing iss rejected when advertised");
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(strict, std::string{"https://auth.example.com/"});
+    }, "RFC 9207 trailing slash is not the issuer");
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(strict, std::string{"https://AUTH.example.com"});
+    }, "RFC 9207 case-folded host is not the issuer");
+
+    auto lax = passmcp::validate_authorization_server_metadata(base + "}");
+    check(!lax.authorization_response_iss_parameter_supported, "RFC 9207 flag defaults to false");
+    passmcp::verify_authorization_response_issuer(lax, std::nullopt);
+    expect_throws<std::invalid_argument>([&] {
+        passmcp::verify_authorization_response_issuer(lax, std::string{"https://evil.example.com"});
+    }, "RFC 9207 a present iss must still match");
+}
+
 } // namespace
 
 int main() {
     test_stdio_framing_and_child_process();
     test_http_processor_wire_and_sessions();
+    test_http_request_meta_required();
+    test_http_protocol_version_header();
     test_http_sessions();
     test_session_ids_unpredictable();
     test_untrusted_input_never_escapes();
     test_handle_json_contains_reader_exceptions();
     test_oauth_and_schema_validation();
-    std::cout << "passmcp-sdk-cpp: all 7 Phase 2 suites passed\n";
+    test_rfc9207_issuer_identification();
+
+    std::cout << "passmcp-sdk-cpp: all 10 Phase 2 suites passed\n";
     return 0;
 }

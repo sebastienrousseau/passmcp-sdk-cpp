@@ -280,8 +280,22 @@ AuthorizationServerMetadata validate_authorization_server_metadata(
     if (std::find(methods.begin(), methods.end(), "S256") == methods.end()) {
         throw std::invalid_argument("OAuth 2.1 requires S256 in code_challenge_methods_supported");
     }
+    const JsonValue* iss_flag = doc.find("authorization_response_iss_parameter_supported");
+    bool iss_supported = iss_flag != nullptr && iss_flag->is_bool() && iss_flag->as_bool();
     return AuthorizationServerMetadata{
-        std::move(issuer), std::move(auth_ep), std::move(token_ep), std::move(reg_ep), std::move(methods)};
+        std::move(issuer), std::move(auth_ep), std::move(token_ep), std::move(reg_ep), std::move(methods),
+        iss_supported};
+}
+
+void verify_authorization_response_issuer(
+    const AuthorizationServerMetadata& metadata, const std::optional<std::string>& iss) {
+    if (!iss.has_value()) {
+        if (metadata.authorization_response_iss_parameter_supported) {
+            throw std::invalid_argument("RFC 9207 authorization response is missing iss");
+        }
+        return;
+    }
+    if (*iss != metadata.issuer) throw std::invalid_argument("RFC 9207 iss does not match the issuer");
 }
 
 } // namespace passmcp

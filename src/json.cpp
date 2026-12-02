@@ -6,7 +6,6 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <sstream>
 #include <stdexcept>
 
 namespace passmcp {
@@ -197,17 +196,25 @@ void write_object(std::string& out, const JsonValue::Object& obj, int depth) {
     out.push_back('}');
 }
 
+// Shortest text that reads back as the same double. "-0" would read back
+// as the integer 0, so negative zero keeps a fraction.
+void write_double(std::string& out, double d) {
+    if (!std::isfinite(d)) throw std::invalid_argument("Non-finite float is invalid JSON");
+    char buf[32];
+    auto [end, ec] = std::to_chars(buf, buf + sizeof buf, d);
+    if (ec != std::errc{}) throw std::invalid_argument("Unserialisable float");
+    const std::string_view text(buf, static_cast<std::size_t>(end - buf));
+    out += text;
+    if (text == "-0") out += ".0";
+}
+
 void write_value(std::string& out, const JsonValue& v, int depth) {
     if (depth > kMaxDepth) throw std::invalid_argument("JSON serialization depth exceeded");
     if (v.is_null()) out += "null";
     else if (v.is_bool()) out += v.as_bool() ? "true" : "false";
     else if (v.is_int()) out += std::to_string(v.as_int());
     else if (v.is_number()) {
-        double d = v.as_number();
-        if (!std::isfinite(d)) throw std::invalid_argument("Non-finite float is invalid JSON");
-        std::ostringstream oss;
-        oss << d;
-        out += oss.str();
+        write_double(out, v.as_number());
     } else if (v.is_string()) write_string(out, v.as_string());
     else if (v.is_array()) write_array(out, v.as_array(), depth + 1);
     else write_object(out, v.as_object(), depth + 1);

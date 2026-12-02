@@ -6,3 +6,4 @@
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-sdk-architecture-and-conformance-contract.md) | Initial C++20 SDK architecture, capability-gated dispatch, and offline attestation verification | Accepted |
+| [0002](0002-approved-ci-dependencies.md) | Approved CI dependencies: ClusterFuzzLite and build provenance | Accepted |

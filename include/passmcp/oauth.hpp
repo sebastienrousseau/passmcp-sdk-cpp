@@ -5,6 +5,7 @@
 #define PASSMCP_OAUTH_HPP
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +34,7 @@ struct AuthorizationServerMetadata {
     std::string token_endpoint;
     std::string registration_endpoint;
     std::vector<std::string> code_challenge_methods_supported;
+    bool authorization_response_iss_parameter_supported = false;
 };
 
 /** Generates a URL-safe RFC 7636 PKCE verifier of `length` characters (`43..128`). */
@@ -67,6 +69,16 @@ struct AuthorizationServerMetadata {
 /** Validates an RFC 8414 Authorization Server Metadata document for OAuth 2.1 + PKCE `S256`. */
 [[nodiscard]] AuthorizationServerMetadata validate_authorization_server_metadata(
     std::string_view raw_json, std::string_view expected_issuer = "");
+
+/**
+ * RFC 9207 authorization response issuer identification: compares the
+ * redirect's `iss` with `metadata.issuer` by exact string comparison (no
+ * trailing-slash trimming, no case folding). A missing `iss` is rejected
+ * when the server advertised `authorization_response_iss_parameter_supported`.
+ * Throws `std::invalid_argument` on any mismatch.
+ */
+void verify_authorization_response_issuer(
+    const AuthorizationServerMetadata& metadata, const std::optional<std::string>& iss);
 
 } // namespace passmcp
 

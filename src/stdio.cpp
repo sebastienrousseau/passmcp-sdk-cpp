@@ -208,11 +208,14 @@ private:
 } // namespace
 
 void serve_stdio(const McpServer& server, std::istream& in, std::ostream& out) {
+    // One stream is one connection: a legacy initialize on it selects
+    // legacy semantics for the bare requests that follow.
+    McpServer::Connection conn;
     std::string line;
     while (std::getline(in, line)) {
         std::string trimmed = detail::trim_ascii(line);
         if (trimmed.empty()) continue;
-        std::string reply = server.handle_json(trimmed);
+        std::string reply = server.handle_json(trimmed, conn);
         if (!reply.empty()) {
             out << reply << '\n';
             out.flush();

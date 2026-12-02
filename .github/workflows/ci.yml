@@ -8,24 +8,37 @@ on:
     branches: ["main", "feat/**"]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   verify:
     name: Build, Test, Lint & REUSE (C++20 / CMake 3.24+)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python for REUSE and manifest scripts
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - name: Install CMake and REUSE tool
-        run: pip install "cmake>=3.24" reuse
+      # CMake comes from the runner image, which ships one above the 3.24
+      # floor; the step prints its version. The REUSE tool and its
+      # closure install from a hash-locked file, so no unpinned package
+      # can resolve.
+      - name: Install the REUSE tool (hash-pinned)
+        run: |
+          set -euo pipefail
+          python -m venv "${RUNNER_TEMP}/tools"
+          "${RUNNER_TEMP}/tools/bin/pip" install --require-hashes --no-deps -r ci/requirements.txt
+          echo "${RUNNER_TEMP}/tools/bin" >> "${GITHUB_PATH}"
+          cmake --version
 
       - name: Run full check suite
         run: make check

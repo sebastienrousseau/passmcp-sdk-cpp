@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastian.rousseau@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+# Fuzz seeds are bytes: an HTTP seed's CRLF line endings are the input.
+fuzz/corpus/** -text

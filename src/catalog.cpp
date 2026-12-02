@@ -66,6 +66,11 @@ std::optional<std::string> check_property_types(const JsonValue& props, const Js
     return std::nullopt;
 }
 
+const JsonValue* meta_entry(const JsonValue& params, std::string_view key) {
+    const JsonValue* meta = params.is_object() ? params.find("_meta") : nullptr;
+    return (meta != nullptr && meta->is_object()) ? meta->find(key) : nullptr;
+}
+
 } // namespace
 
 namespace detail {
@@ -95,6 +100,28 @@ std::optional<std::string> validate_tool_args(const JsonValue& schema, const Jso
         }
     }
     return check_property_types(props, args);
+}
+
+std::optional<std::string> request_meta_error(const JsonValue& params) {
+    const JsonValue* ver = meta_entry(params, "io.modelcontextprotocol/protocolVersion");
+    const JsonValue* caps = meta_entry(params, "io.modelcontextprotocol/clientCapabilities");
+    if (ver == nullptr || !ver->is_string()) {
+        return "Invalid params: _meta must carry io.modelcontextprotocol/protocolVersion";
+    }
+    if (caps == nullptr || !caps->is_object()) {
+        return "Invalid params: _meta must carry io.modelcontextprotocol/clientCapabilities";
+    }
+    return std::nullopt;
+}
+
+bool has_request_meta(const JsonValue& params) {
+    return meta_entry(params, "io.modelcontextprotocol/protocolVersion") != nullptr ||
+           meta_entry(params, "io.modelcontextprotocol/clientCapabilities") != nullptr;
+}
+
+std::optional<std::string> request_meta_version(const JsonValue& params) {
+    const JsonValue* ver = meta_entry(params, "io.modelcontextprotocol/protocolVersion");
+    return (ver != nullptr && ver->is_string()) ? std::optional<std::string>(ver->as_string()) : std::nullopt;
 }
 
 std::optional<std::string> validate_prompt_args(
