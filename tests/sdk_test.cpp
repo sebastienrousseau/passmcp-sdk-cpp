@@ -7,7 +7,9 @@
 #include <passmcp/server.hpp>
 #include <passmcp/sha2.hpp>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -96,8 +98,11 @@ void test_json_parser() {
     for (const char* text : {"[-0.0]", "[0.1234567]", "[1234567.5]", "[2.5e-300]"}) {
         const std::string once = passmcp::JsonValue::parse(text).dump();
         check(passmcp::JsonValue::parse(once).dump() == once, std::string("double round-trip stable: ") + text);
-        check(passmcp::JsonValue::parse(once).as_array()[0].as_number() == passmcp::JsonValue::parse(text).as_array()[0].as_number(),
-              std::string("double round-trip exact: ") + text);
+        // Bit-for-bit: the same double, sign of zero included.
+        const auto bits = [](const std::string& json) {
+            return std::bit_cast<std::uint64_t>(passmcp::JsonValue::parse(json).as_array()[0].as_number());
+        };
+        check(bits(once) == bits(text), std::string("double round-trip exact: ") + text);
     }
     check(std::signbit(passmcp::JsonValue::parse(passmcp::JsonValue::parse("-0.0").dump()).as_number()),
           "-0.0 keeps its sign");
