@@ -115,7 +115,8 @@ void require_request_meta(std::string_view revision, const JsonValue& params) {
 // for when this server serves it, otherwise the newest handshake revision.
 // A client asking for 2026-07-28 keeps the stateless revision.
 std::string negotiate_initialize(const JsonValue& params) {
-    std::string asked = params.opt_string("protocolVersion").value_or("");
+    const JsonValue* raw = params.find("protocolVersion");
+    std::string asked = (raw != nullptr && raw->is_string()) ? raw->as_string() : std::string();
     if (asked == McpServer::kRev20260728 || asked == McpServer::kRev20251125 || asked == McpServer::kRev20250618) {
         return asked;
     }

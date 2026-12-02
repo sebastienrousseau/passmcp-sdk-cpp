@@ -324,6 +324,10 @@ void test_legacy_only_after_initialize() {
     auto old = passmcp::JsonValue::parse(srv.handle_json(
         R"({"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2024-11-05"}})", fresh));
     check(old.at("result").req_string("protocolVersion") == "2025-11-25", "unknown legacy version -> 2025-11-25");
+    passmcp::McpServer::Connection odd;
+    auto bad = passmcp::JsonValue::parse(srv.handle_json(
+        R"({"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":{"na":"0"}}})", odd));
+    check(bad.at("result").req_string("protocolVersion") == "2025-11-25", "non-string protocolVersion -> 2025-11-25");
 }
 
 void test_results_carry_result_type() {
