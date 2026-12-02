@@ -104,11 +104,22 @@ JsonValue extract_rpc_params(const JsonValue& req) {
     return *raw_params;
 }
 
-void require_request_meta(std::string_view revision, std::string_view method, const JsonValue& params) {
+void require_request_meta(std::string_view revision, const JsonValue& params) {
     if (revision != McpServer::kRev20260728) return;
-    if (auto reason = detail::request_meta_error(method, params); reason.has_value()) {
+    if (auto reason = detail::request_meta_error(params); reason.has_value()) {
         throw RpcFault{-32602, *reason, std::nullopt};
     }
+}
+
+// The revision a legacy initialize settles on: the one the client asked
+// for when this server serves it, otherwise the newest handshake revision.
+// A client asking for 2026-07-28 keeps the stateless revision.
+std::string negotiate_initialize(const JsonValue& params) {
+    std::string asked = params.opt_string("protocolVersion").value_or("");
+    if (asked == McpServer::kRev20260728 || asked == McpServer::kRev20251125 || asked == McpServer::kRev20250618) {
+        return asked;
+    }
+    return std::string(McpServer::kRev20251125);
 }
 
 // Every 2026-07-28 result says what kind of result it is, and names the
@@ -226,7 +237,20 @@ HttpReply McpServer::handle_http(std::string_view origin_header, std::string_vie
     return body.empty() ? HttpReply{202, ""} : HttpReply{200, std::move(body)};
 }
 
+JsonValue McpServer::supported_versions() {
+    JsonValue versions = JsonValue::array();
+    versions.push_back(std::string(kRev20260728));
+    versions.push_back(std::string(kRev20251125));
+    versions.push_back(std::string(kRev20250618));
+    return versions;
+}
+
 std::string McpServer::handle_json(std::string_view raw) const {
+    Connection none;
+    return handle_json(raw, none);
+}
+
+std::string McpServer::handle_json(std::string_view raw, Connection& conn) const {
     JsonValue req;
     try {
         req = JsonValue::parse(raw);
@@ -243,36 +267,55 @@ std::string McpServer::handle_json(std::string_view raw) const {
     if (id_ptr == nullptr) return "";
     try {
         JsonValue params = extract_rpc_params(req);
-        require_request_meta(revision_, *method, params);
-        return make_result_response(id, stamp_result(dispatch_method(*method, params), revision_, server_info()));
+        if (serves_legacy(*method, params, conn)) return make_result_response(id, handle_legacy(*method, params, conn));
+        require_request_meta(revision_, params);
+        return make_result_response(id, stamp_result(dispatch_method(*method, params, revision_), revision_, server_info()));
     } catch (const RpcFault& fault) {
         return make_error_response(id, fault.code, fault.message, fault.data);
     }
 }
 
-JsonValue McpServer::dispatch_method(std::string_view method, const JsonValue& params) const {
+// Versioning, Backward Compatibility: a dual-era server selects legacy
+// semantics only when the client opens with initialize. A bare request on
+// a connection that never did is refused by require_request_meta.
+bool McpServer::serves_legacy(std::string_view method, const JsonValue& params, const Connection& conn) const {
+    if (revision_ != kRev20260728 || detail::has_request_meta(params)) return false;
+    return method == "initialize" || (!conn.legacy_revision.empty() && method != "server/discover");
+}
+
+JsonValue McpServer::handle_legacy(std::string_view method, const JsonValue& params, Connection& conn) const {
+    if (method != "initialize") return dispatch_method(method, params, conn.legacy_revision);
+    std::string rev = negotiate_initialize(params);
+    JsonValue out = handle_initialize();
+    out.set("protocolVersion", rev);
+    if (rev == kRev20260728) return stamp_result(std::move(out), revision_, server_info());
+    conn.legacy_revision = std::move(rev);
+    return out;
+}
+
+JsonValue McpServer::dispatch_method(std::string_view method, const JsonValue& params, std::string_view rev) const {
     if (method == "initialize") return handle_initialize();
     if (method == "ping") return JsonValue::object();
     if (method == "server/discover") return handle_discover();
     if (method == "tools/call") return handle_tools_call(params);
-    if (method == "resources/read") return handle_resources_read(params);
+    if (method == "resources/read") return handle_resources_read(params, rev);
     if (method == "prompts/get") return handle_prompts_get(params);
-    return dispatch_list_method(method);
+    return dispatch_list_method(method, rev);
 }
 
-JsonValue McpServer::dispatch_list_method(std::string_view method) const {
+JsonValue McpServer::dispatch_list_method(std::string_view method, std::string_view rev) const {
     if (method == "tools/list") {
-        return make_list_result(has_tools(), "tools", "tools", wire_tools(), revision_, cache_hints_);
+        return make_list_result(has_tools(), "tools", "tools", wire_tools(), rev, cache_hints_);
     }
     if (method == "resources/list") {
-        return make_list_result(has_resources(), "resources", "resources", wire_resources(), revision_, cache_hints_);
+        return make_list_result(has_resources(), "resources", "resources", wire_resources(), rev, cache_hints_);
     }
     if (method == "resources/templates/list") {
         return make_list_result(
-            has_resources(), "resources", "resourceTemplates", wire_templates(), revision_, cache_hints_);
+            has_resources(), "resources", "resourceTemplates", wire_templates(), rev, cache_hints_);
     }
     if (method == "prompts/list") {
-        return make_list_result(has_prompts(), "prompts", "prompts", wire_prompts(), revision_, cache_hints_);
+        return make_list_result(has_prompts(), "prompts", "prompts", wire_prompts(), rev, cache_hints_);
     }
     throw RpcFault{-32601, "Method not found: unknown method '" + std::string(method) + "'", std::nullopt};
 }
@@ -287,15 +330,10 @@ JsonValue McpServer::handle_initialize() const {
 }
 
 JsonValue McpServer::handle_discover() const {
-    JsonValue versions = JsonValue::array();
-    versions.push_back(std::string(kRev20260728));
-    versions.push_back(std::string(kRev20251125));
-    versions.push_back(std::string(kRev20250618));
-
     JsonValue out = JsonValue::object();
     out.set("resultType", "complete");
     out.set("protocolVersion", revision_);
-    out.set("supportedVersions", std::move(versions));
+    out.set("supportedVersions", supported_versions());
     out.set("serverInfo", server_info());
     out.set("capabilities", derived_capabilities());
     if (!instructions_.empty()) out.set("instructions", instructions_);
@@ -336,7 +374,7 @@ JsonValue McpServer::handle_tools_call(const JsonValue& params) const {
     throw RpcFault{-32602, "Unknown tool '" + tool_name + "'; call tools/list for available tools", std::nullopt};
 }
 
-JsonValue McpServer::handle_resources_read(const JsonValue& params) const {
+JsonValue McpServer::handle_resources_read(const JsonValue& params, std::string_view rev) const {
     require_capability(has_resources(), "resources");
     std::string uri = require_param_str(params, "uri");
     for (const auto& entry : resources_) {
@@ -349,11 +387,11 @@ JsonValue McpServer::handle_resources_read(const JsonValue& params) const {
             contents.push_back(std::move(item));
             JsonValue out = JsonValue::object();
             out.set("contents", std::move(contents));
-            if (revision_ == kRev20260728) cache_hints_.apply_to_list_result(out);
+            if (rev == kRev20260728) cache_hints_.apply_to_list_result(out);
             return out;
         }
     }
-    const int code = (revision_ == kRev20260728) ? -32602 : -32002;
+    const int code = (rev == kRev20260728) ? -32602 : -32002;
     JsonValue err_data = JsonValue::object();
     err_data.set("uri", uri);
     throw RpcFault{code, "Resource not found; call resources/list for available URIs", std::move(err_data)};

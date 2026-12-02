@@ -69,7 +69,8 @@ public:
 private:
     [[nodiscard]] std::optional<HttpResponse> check_bearer(const HttpRequest& request) const;
     [[nodiscard]] HttpResponse handle_post(const HttpRequest& request);
-    [[nodiscard]] HttpResponse dispatch_post_body(const HttpRequest& request, std::string_view method);
+    [[nodiscard]] HttpResponse dispatch_post_body(
+        const HttpRequest& request, std::string_view method, McpServer::Connection& conn);
     [[nodiscard]] std::optional<HttpResponse> check_mirrored_headers(
         const HttpRequest& request, const JsonValue& env, const JsonValue& id, std::string_view body_method) const;
     [[nodiscard]] bool is_stateless_request(const HttpRequest& request) const;

@@ -112,7 +112,21 @@ public:
     using ResourceReader = std::function<std::string(const std::string&)>;
     using PromptRenderer = std::function<std::string(const JsonValue&)>;
 
+    /**
+     * What one client connection has negotiated. A `2026-07-28` server is
+     * dual-era: a request carrying `_meta` is served statelessly, and only a
+     * client that opens with `initialize` for a handshake revision gets
+     * legacy semantics afterwards. Keep one per stdio stream or HTTP session.
+     */
+    struct Connection {
+        /** The handshake revision negotiated by `initialize`; empty until then. */
+        std::string legacy_revision;
+    };
+
     McpServer(std::string name, std::string version, std::string revision = std::string(kRev20260728));
+
+    /** Every revision this server answers, newest first, as `server/discover` lists them. */
+    [[nodiscard]] static JsonValue supported_versions();
 
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     [[nodiscard]] const std::string& version() const noexcept { return version_; }
@@ -143,7 +157,10 @@ public:
         std::vector<PromptArgument> arguments,
         PromptRenderer renderer);
 
+    /** Answers one message with no connection state: a bare request before `initialize` is refused. */
     [[nodiscard]] std::string handle_json(std::string_view raw) const;
+    /** Answers one message on `conn`, which a legacy `initialize` marks for later bare requests. */
+    [[nodiscard]] std::string handle_json(std::string_view raw, Connection& conn) const;
     [[nodiscard]] HttpReply handle_http(std::string_view origin_header, std::string_view raw) const;
 
 private:
@@ -183,12 +200,14 @@ private:
     [[nodiscard]] JsonValue wire_templates() const;
     [[nodiscard]] JsonValue wire_prompts() const;
 
-    [[nodiscard]] JsonValue dispatch_method(std::string_view method, const JsonValue& params) const;
-    [[nodiscard]] JsonValue dispatch_list_method(std::string_view method) const;
+    [[nodiscard]] JsonValue dispatch_method(std::string_view method, const JsonValue& params, std::string_view rev) const;
+    [[nodiscard]] bool serves_legacy(std::string_view method, const JsonValue& params, const Connection& conn) const;
+    [[nodiscard]] JsonValue handle_legacy(std::string_view method, const JsonValue& params, Connection& conn) const;
+    [[nodiscard]] JsonValue dispatch_list_method(std::string_view method, std::string_view rev) const;
     [[nodiscard]] JsonValue handle_initialize() const;
     [[nodiscard]] JsonValue handle_discover() const;
     [[nodiscard]] JsonValue handle_tools_call(const JsonValue& params) const;
-    [[nodiscard]] JsonValue handle_resources_read(const JsonValue& params) const;
+    [[nodiscard]] JsonValue handle_resources_read(const JsonValue& params, std::string_view rev) const;
     [[nodiscard]] JsonValue handle_prompts_get(const JsonValue& params) const;
 
     std::string name_;

@@ -286,7 +286,33 @@ void test_server_requires_request_meta() {
     check(code_of(raw_reply(srv, "tools/list", caps_only)) == -32602, "missing protocolVersion -> -32602");
     check(code_of(raw_reply(srv, "server/discover", "")) == -32602, "server/discover without _meta -> -32602");
     check(raw_reply(srv, "tools/list", both).contains("result"), "complete _meta accepted");
-    check(raw_reply(srv, "tools/list", "").contains("result"), "legacy request without _meta still served");
+    check(code_of(raw_reply(srv, "tools/list", "")) == -32602,
+          "request without _meta and without a legacy initialize -> -32602");
+}
+
+// A dual-era server serves legacy semantics only to a client that opened
+// with initialize (2026-07-28 versioning, Backward Compatibility).
+void test_legacy_only_after_initialize() {
+    passmcp::McpServer srv{"dual", "0.0.11"};
+    srv.register_read_only_tool("health", "probe", [](const std::string&) { return std::string{"ok"}; });
+    passmcp::McpServer::Connection conn;
+    auto send = [&](const std::string& body) { return passmcp::JsonValue::parse(srv.handle_json(body, conn)); };
+    auto code_of = [](const passmcp::JsonValue& r) { return r.at("error").opt_int("code", 0); };
+
+    check(code_of(send(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})")) == -32602,
+          "bare tools/list before initialize -> -32602");
+    auto init = send(R"({"jsonrpc":"2.0","id":2,"method":"initialize",)"
+                     R"("params":{"protocolVersion":"2025-11-25","capabilities":{}}})");
+    check(init.at("result").req_string("protocolVersion") == "2025-11-25", "legacy initialize negotiates 2025-11-25");
+    check(conn.legacy_revision == "2025-11-25", "connection marked legacy");
+    auto list = send(R"({"jsonrpc":"2.0","id":3,"method":"tools/list"})");
+    check(list.contains("result"), "bare tools/list served after legacy initialize");
+    check(!list.at("result").contains("resultType"), "legacy result carries no resultType");
+
+    passmcp::McpServer::Connection fresh;
+    auto old = passmcp::JsonValue::parse(srv.handle_json(
+        R"({"jsonrpc":"2.0","id":4,"method":"initialize","params":{"protocolVersion":"2024-11-05"}})", fresh));
+    check(old.at("result").req_string("protocolVersion") == "2025-11-25", "unknown legacy version -> 2025-11-25");
 }
 
 void test_results_carry_result_type() {
@@ -337,8 +363,9 @@ int main() {
     test_sep2549_origin_and_policy();
     test_client_sends_request_meta();
     test_server_requires_request_meta();
+    test_legacy_only_after_initialize();
     test_results_carry_result_type();
     test_resource_read_cache_hints();
-    std::cout << "passmcp-sdk-cpp: all 10 test suites passed\n";
+    std::cout << "passmcp-sdk-cpp: all 11 test suites passed\n";
     return 0;
 }

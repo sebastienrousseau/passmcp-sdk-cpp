@@ -19,9 +19,23 @@ release stream with its first signed tag.
 - **MCP `2026-07-28` request metadata**: `McpServer` rejects a request whose
   `params._meta` lacks `io.modelcontextprotocol/protocolVersion` or
   `io.modelcontextprotocol/clientCapabilities` with `-32602` (HTTP `400` from
-  `HttpServerProcessor`); `server/discover` requires both. A request carrying
-  neither is served as an older-revision request. `McpClient` now sends both
-  keys on every `2026-07-28` request.
+  `HttpServerProcessor`); `server/discover` requires both. `McpClient` now
+  sends both keys on every `2026-07-28` request.
+- **Legacy semantics only after `initialize`**: a `2026-07-28` server no
+  longer serves a request without `_meta` as older-revision traffic. As the
+  revision's backward-compatibility rules require of a dual-era server, only
+  a client that opens with `initialize` gets legacy semantics: the server
+  negotiates the handshake revision it asked for (`2025-11-25` when it asked
+  for one this server does not serve) and serves bare requests on that
+  connection. Any other bare request gets `-32602`. `McpServer::Connection`
+  carries that state; `serve_stdio` keeps one per stream.
+- **`MCP-Protocol-Version` on Streamable HTTP**: `HttpServerProcessor`
+  answers a `2026-07-28` server's POST without the header with `400` and
+  `-32020` (only a bare legacy `initialize` may omit it), an unsupported
+  version with `400` and `-32022` listing `data.supported` and
+  `data.requested`, and a header that disagrees with `_meta`'s
+  `protocolVersion` with `400` and `-32020`. A handshake revision in the
+  header serves the request with legacy semantics.
 - **`resultType` on every result**: `2026-07-28` results carry
   `resultType: "complete"` (`server/discover` previously answered the undefined
   value `"discover"`) and `_meta["io.modelcontextprotocol/serverInfo"]`.

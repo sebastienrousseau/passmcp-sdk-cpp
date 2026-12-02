@@ -22,10 +22,17 @@ namespace passmcp::detail {
  * 2026-07-28 request metadata check: returns the reason a request whose
  * params._meta lacks io.modelcontextprotocol/protocolVersion or
  * io.modelcontextprotocol/clientCapabilities must be refused with -32602.
- * A request carrying neither key is an older-revision request, which the
- * server still serves, except server/discover, which only 2026-07-28 has.
  */
-[[nodiscard]] std::optional<std::string> request_meta_error(std::string_view method, const JsonValue& params);
+[[nodiscard]] std::optional<std::string> request_meta_error(const JsonValue& params);
+
+/**
+ * True when params._meta carries either 2026-07-28 key. A request with
+ * neither is legacy traffic, served only after a legacy initialize.
+ */
+[[nodiscard]] bool has_request_meta(const JsonValue& params);
+
+/** The io.modelcontextprotocol/protocolVersion in params._meta, if it is a string. */
+[[nodiscard]] std::optional<std::string> request_meta_version(const JsonValue& params);
 
 } // namespace passmcp::detail
 
