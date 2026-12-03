@@ -5,7 +5,7 @@
 # libFuzzer and the sanitizers), pinned by digest. build.sh compiles the
 # SDK and the fuzz targets with the compiler directly, so nothing else
 # is installed.
-FROM gcr.io/oss-fuzz-base/base-builder:v1@sha256:97c95b82b75d46f22d35fcc8f9d1d70e8bd410ba0f234b2575560e5f00749433
+FROM gcr.io/oss-fuzz-base/base-builder:v1@sha256:776070a6a2331b61aa17e6951ba7318be1a1a3df9f3c3228e83151b06a0cc7dd
 COPY . $SRC/passmcp-sdk-cpp
 WORKDIR $SRC/passmcp-sdk-cpp
 COPY .clusterfuzzlite/build.sh $SRC/
