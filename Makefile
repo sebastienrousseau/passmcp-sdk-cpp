@@ -15,7 +15,14 @@ FUZZ_SECONDS ?= 30
 FUZZ_FLAGS ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 FUZZ_TARGETS = json http
 
-LOCAL_ECOSYSTEM := $(abspath ../../Go/passmcp/ecosystem.json)
+# The SDK links OpenSSL's libcrypto (3.0 or later). CMake finds a system
+# OpenSSL on Linux; macOS ships none, so use Homebrew's openssl@3 there.
+ifeq ($(shell uname -s),Darwin)
+OPENSSL_ROOT_DIR ?= $(shell brew --prefix openssl@3 2>/dev/null)
+endif
+OPENSSL_FLAGS := $(if $(OPENSSL_ROOT_DIR),-DOPENSSL_ROOT_DIR=$(OPENSSL_ROOT_DIR))
+
+LOCAL_ECOSYSTEM :=$(abspath ../../Go/passmcp/ecosystem.json)
 ifneq ($(wildcard $(LOCAL_ECOSYSTEM)),)
 PASSMCP_ECOSYSTEM_URL ?= file://$(LOCAL_ECOSYSTEM)
 endif
@@ -27,7 +34,7 @@ all: check
 check: lint test reuse family lockstep example
 
 configure:
-	$(CMAKE) -B $(BUILD_DIR) -DPASSMCP_SDK_BUILD_FUZZERS=ON -DPASSMCP_SDK_FUZZ_ENGINE=standalone
+	$(CMAKE) -B $(BUILD_DIR) -DPASSMCP_SDK_BUILD_FUZZERS=ON -DPASSMCP_SDK_FUZZ_ENGINE=standalone $(OPENSSL_FLAGS)
 
 build: configure
 	$(CMAKE) --build $(BUILD_DIR)
@@ -53,7 +60,7 @@ example: build
 # to $(FUZZ_DIR)/corpus, crash reproducers to $(FUZZ_DIR)/artifacts.
 fuzz:
 	$(CMAKE) -S . -B $(FUZZ_DIR) -DCMAKE_CXX_COMPILER=$(FUZZ_CXX) -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	  -DPASSMCP_SDK_BUILD_FUZZERS=ON -DPASSMCP_SDK_FUZZ_ENGINE=libfuzzer \
+	  -DPASSMCP_SDK_BUILD_FUZZERS=ON -DPASSMCP_SDK_FUZZ_ENGINE=libfuzzer $(OPENSSL_FLAGS) \
 	  "-DCMAKE_CXX_FLAGS=$(FUZZ_FLAGS)" "-DCMAKE_EXE_LINKER_FLAGS=$(FUZZ_FLAGS)"
 	$(CMAKE) --build $(FUZZ_DIR) --parallel
 	@mkdir -p $(FUZZ_DIR)/artifacts

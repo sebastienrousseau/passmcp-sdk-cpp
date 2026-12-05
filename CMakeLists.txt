@@ -30,6 +30,11 @@ add_library(passmcp_sdk STATIC
   src/osrand.cpp
 )
 add_library(passmcp::sdk ALIAS passmcp_sdk)
+# SHA-256 and SHA-512 come from OpenSSL's libcrypto (src/sha2.cpp,
+# docs/adr/0003-openssl-libcrypto-for-sha2.md). On macOS, point
+# OPENSSL_ROOT_DIR at Homebrew's openssl@3; the Makefile does.
+find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+target_link_libraries(passmcp_sdk PRIVATE OpenSSL::Crypto)
 if(WIN32)
   # BCryptGenRandom: the operating system's random source (src/osrand.cpp).
   target_link_libraries(passmcp_sdk PRIVATE bcrypt)
@@ -67,6 +72,16 @@ target_compile_definitions(phase2_test PRIVATE
 
 add_test(NAME passmcp_sdk_test COMMAND sdk_test)
 add_test(NAME passmcp_phase2_test COMMAND phase2_test)
+
+# Under an OpenSSL configuration that activates only the null provider,
+# libcrypto offers no digest, and the SHA-2 functions must throw rather
+# than return a value.
+add_executable(sha2_unavailable_test tests/sha2_unavailable_test.cpp)
+target_link_libraries(sha2_unavailable_test PRIVATE passmcp::sdk)
+add_test(NAME passmcp_sha2_unavailable_test COMMAND sha2_unavailable_test)
+set_tests_properties(passmcp_sha2_unavailable_test PROPERTIES
+  ENVIRONMENT "OPENSSL_CONF=${CMAKE_CURRENT_SOURCE_DIR}/testdata/openssl-null-provider.cnf"
+)
 
 if(PASSMCP_SDK_BUILD_FUZZERS)
   add_subdirectory(fuzz)

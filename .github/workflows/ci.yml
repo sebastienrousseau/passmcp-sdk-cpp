@@ -40,6 +40,16 @@ jobs:
           echo "${RUNNER_TEMP}/tools/bin" >> "${GITHUB_PATH}"
           cmake --version
 
+      # The SDK links OpenSSL's libcrypto for SHA-2 (ADR 0003). Ubuntu's
+      # security archive maintains this package; the step prints the
+      # version CMake will find.
+      - name: Install the OpenSSL development package
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libssl-dev
+          pkg-config --modversion libcrypto
+
       - name: Run full check suite
         run: make check
         env:
