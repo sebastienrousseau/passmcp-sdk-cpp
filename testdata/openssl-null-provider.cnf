@@ -1,0 +1,13 @@
+# An OpenSSL configuration that activates only the null provider, which
+# implements no algorithm. tests/sha2_unavailable_test.cpp runs under it to
+# prove the SHA-2 functions throw when libcrypto cannot compute a digest.
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = provider_sect
+
+[provider_sect]
+null = null_sect
+
+[null_sect]
+activate = 1

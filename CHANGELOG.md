@@ -14,6 +14,23 @@ release stream with its first signed tag.
 
 ## [Unreleased]
 
+### Security
+
+- **SHA-256 and SHA-512 come from OpenSSL's libcrypto.** The SDK no
+  longer computes them with its own code: `sha256_bytes`, `sha256_hex` and
+  `sha512_hex` call `EVP_Digest`, with the same signatures and results (they
+  matched the old code on 21,101 random inputs). Attestation verification
+  and the PKCE `S256` challenge use them. They throw `std::runtime_error`
+  when libcrypto cannot compute the digest, so both fail closed
+  ([ADR 0003](docs/adr/0003-openssl-libcrypto-for-sha2.md)).
+
+### Changed
+
+- **Building needs OpenSSL 3.0 or later.** CMake requires `libcrypto` and
+  links it to `passmcp::sdk`; CI installs `libssl-dev`, the Makefile finds
+  Homebrew's `openssl@3` on macOS, and ClusterFuzzLite builds OpenSSL
+  3.5.10 from a SHA-256-pinned tarball under the fuzzers' sanitizer.
+
 ## [0.0.11] - 2026-12-03
 
 ### Fixed
