@@ -42,6 +42,11 @@
 cmake -B build && cmake --build build && cmake --install build
 ```
 
+The SDK links OpenSSL's libcrypto (3.0 or later) for SHA-256 and SHA-512:
+install `libssl-dev` (Debian, Ubuntu), `openssl-devel` (Fedora) or
+`openssl@3` (Homebrew; pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)`).
+A program that links the installed static library links `-lcrypto` too.
+
 ---
 
 ## Requirements
@@ -49,6 +54,7 @@ cmake -B build && cmake --build build && cmake --install build
 | Requirement | Floor | Notes |
 | :--- | :--- | :--- |
 | Toolchain | C++20 / CMake 3.24+ | Enforced in `CMakeLists.txt` and `.github/workflows/ci.yml` |
+| Cryptography | OpenSSL 3.0+ (`libcrypto`) | SHA-256 and SHA-512 only, never our own code ([ADR 0003](docs/adr/0003-openssl-libcrypto-for-sha2.md)) |
 | Licence | Apache-2.0 | Safe to embed in proprietary and open-source gateways, agents, and servers |
 | Network | None for verification | Attestation parsing and `covers()` run strictly offline |
 

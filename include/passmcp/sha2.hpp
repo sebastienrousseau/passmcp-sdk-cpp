@@ -11,6 +11,10 @@
 
 namespace passmcp {
 
+// OpenSSL's libcrypto computes every digest here. Each function throws
+// std::runtime_error when libcrypto cannot provide the algorithm, for
+// example under an OPENSSL_CONF that activates no provider offering it.
+
 /** Computes the raw 32-byte SHA-256 digest of UTF-8 bytes in `input`. */
 [[nodiscard]] std::array<std::uint8_t, 32> sha256_bytes(std::string_view input);
 

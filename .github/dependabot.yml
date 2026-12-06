@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Sebastien Rousseau <sebastienrousseau@users.noreply.github.com>
 # SPDX-License-Identifier: Apache-2.0
 
-# The library has no third-party dependencies to track. Dependabot keeps
-# the pinned workflow actions and the hash-locked REUSE tool CI installs
+# The library's one dependency is the system's OpenSSL libcrypto (ADR
+# 0003), which Dependabot cannot track; ClusterFuzzLite's OpenSSL tarball
+# pin in .clusterfuzzlite/Dockerfile moves by hand. Dependabot keeps the
+# pinned workflow actions and the hash-locked REUSE tool CI installs
 # (ci/requirements.txt) current.
 version: 2
 updates:

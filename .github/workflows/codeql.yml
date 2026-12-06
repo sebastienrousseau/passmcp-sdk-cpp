@@ -49,6 +49,12 @@ jobs:
           build-mode: ${{ matrix.language == 'c-cpp' && 'manual' || 'none' }}
           queries: security-and-quality
 
+      - name: Install the OpenSSL development package
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libssl-dev
+
       - name: Build
         if: matrix.language == 'c-cpp'
         run: make build
